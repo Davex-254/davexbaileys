@@ -23,9 +23,7 @@ export default defineConfig([globalIgnores([
     "**/.eslintrc.json",
     "src/WABinary/index.ts",
     "**/WAProto",
-    "Example/Example.ts",
     "**/docs",
-    "**/proto-extract",
 ]),
 ...base,
 {
