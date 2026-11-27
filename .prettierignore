@@ -4,5 +4,4 @@ coverage
 *.json
 src/WABinary/index.ts
 WAProto
-WASignalGroup
 docs

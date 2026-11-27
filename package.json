@@ -2,7 +2,7 @@
   "name": "davexbaileys",
   "type": "module",
   "version": "2.5.27",
-  "description": "CASPER-TECH-KE Baileys — WhatsApp Web library with report/block, polls and poll voting, channel status and polls, app-state controls, view-once recovery, native buttons, and group status.",
+  "description": "CASPER-TECH-KE Baileys \u2014 WhatsApp Web library with report/block, polls and poll voting, channel status and polls, app-state controls, view-once recovery, native buttons, and group status.",
   "keywords": [
     "whatsapp",
     "automation",
@@ -58,7 +58,6 @@
     "p-queue": "^9.0.0",
     "pino": "^9.6",
     "protobufjs": "^7.5.6",
-    "qrcode-terminal": "^0.12.0",
     "whatsapp-rust-bridge": "0.5.4",
     "ws": "^8.13.0"
   },
@@ -81,7 +80,6 @@
     "jimp": "^0.16.3",
     "jiti": "^2.4.2",
     "json": "^11.0.0",
-    "lru-cache": "^11.1.0",
     "open": "^8.4.2",
     "pino-pretty": "^13.1.1",
     "prettier": "^3.5.3",
