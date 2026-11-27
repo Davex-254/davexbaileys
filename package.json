@@ -23,7 +23,6 @@
     "lib/**/*",
     "WAProto/**/*",
     "engine-requirements.js",
-    "poster.webp",
     "CHANGELOG.md"
   ],
   "scripts": {

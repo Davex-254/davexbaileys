@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="poster.webp" alt="davexbaileys - Dave Tech WhatsApp Web API" width="100%" />
-</p>
+# davexbaileys
 
 <div align="center">
   <a href="https://www.npmjs.com/package/davexbaileys"><img src="https://img.shields.io/npm/v/davexbaileys?style=for-the-badge&label=npm%20latest&color=7c3aed" alt="npm latest" /></a>
@@ -51,8 +49,6 @@ sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
 ```
 
 `makeWASocket` is both the default export and a named export. The socket is composed from the chat, group, community, business, message, newsletter, username, and synchronization layers in this repository.
-
-By default, the socket attempts to follow the configured channel `120363426943699042@newsletter` after the connection reaches `open`. Override it with `autoFollowNewsletterJid: 'CHANNEL_ID@newsletter'`, or disable automatic following with `autoFollowNewsletterJid: false`. A failed follow request is logged without breaking the connection.
 
 ## Public exports
 
