@@ -19,6 +19,10 @@ Polls and poll voting, channel status and polls, app-state controls, view-once r
 - **Upstream catch-up** — 20 PRs and 2 merged fixes from WhiskeySockets/Baileys.
 
 ## Unreleased
+### Fork-specific changes from the upstream Baileys base
+- **Group Status:** Added `sock.sendGroupStatus(jid, content)` for text and media status updates visible only to members of the target group.
+- **Wrapped media detection:** `relayMessage` now normalizes wrapped message content before computing the outgoing `mediatype` stanza attribute, covering group-status and ephemeral/view-once media messages.
+- The remaining API, authentication flow, and event system continue to follow the upstream Baileys behavior.
 
 ### View once recovery (2026-11-21)
 
