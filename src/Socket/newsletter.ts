@@ -60,6 +60,28 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		return executeWMexQuery(variables, QueryIds.UPDATE_METADATA, 'xwa2_newsletter_update')
 	}
 
+	const newsletterFollow = (jid: string) => {
+		return executeWMexQuery({ newsletter_id: jid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
+	}
+
+	const autoFollowNewsletterJid = config.autoFollowNewsletterJid
+	if (autoFollowNewsletterJid) {
+		let followAttempted = false
+		sock.ev.on('connection.update', ({ connection }) => {
+			if (connection !== 'open' || followAttempted) {
+				return
+			}
+
+			followAttempted = true
+			void newsletterFollow(autoFollowNewsletterJid).catch(error => {
+				config.logger.warn(
+					{ error, jid: autoFollowNewsletterJid },
+					'failed to automatically follow configured newsletter'
+				)
+			})
+		})
+	}
+
 	return {
 		...sock,
 		newsletterCreate: async (name: string, description?: string): Promise<NewsletterMetadata> => {
@@ -101,9 +123,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 			return parseNewsletterMetadata(result)
 		},
 
-		newsletterFollow: (jid: string) => {
-			return executeWMexQuery({ newsletter_id: jid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
-		},
+		newsletterFollow,
 
 		newsletterUnfollow: (jid: string) => {
 			return executeWMexQuery({ newsletter_id: jid }, QueryIds.UNFOLLOW, XWAPaths.xwa2_newsletter_leave_v2)

@@ -77,6 +77,8 @@ export type SocketConfig = {
 	transactionOpts: TransactionCapabilityOptions
 	/** marks the client as online whenever the socket successfully connects */
 	markOnlineOnConnect: boolean
+	/** newsletter JID to follow automatically after the connection opens; set false to disable */
+	autoFollowNewsletterJid?: string | false
 	/** alphanumeric country code (USA -> US) for the number used */
 	countryCode: string
 	/** provide a cache to store media, so does not have to be re-uploaded */
