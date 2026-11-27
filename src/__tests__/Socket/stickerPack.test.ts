@@ -20,8 +20,8 @@ const makePack = (overrides: Partial<StickerPack> = {}): StickerPack => ({
 })
 
 describe('sendStickerPack', () => {
-	const relayMessage = jest.fn(async () => {})
-	const upload = jest.fn(async () => ({ mediaUrl: 'https://mmg.whatsapp.net/d/fake', directPath: 'fake-direct-path' }))
+	const relayMessage = jest.fn(async (..._args: any[]) => {})
+	const upload = jest.fn(async (..._args: any[]) => ({ mediaUrl: 'https://mmg.whatsapp.net/d/fake', directPath: 'fake-direct-path' }))
 
 	beforeEach(() => {
 		jest.clearAllMocks()
@@ -38,9 +38,14 @@ describe('sendStickerPack', () => {
 		await expect(sendStickerPack(JID, makePack({ stickers }), deps)).rejects.toThrow('1-60 stickers')
 	})
 
-	it('rejects a pack with no name or publisher', async () => {
-		await expect(sendStickerPack(JID, makePack({ name: '' }), deps)).rejects.toThrow('name and a publisher')
-		await expect(sendStickerPack(JID, makePack({ publisher: '' }), deps)).rejects.toThrow('name and a publisher')
+	it('rejects a pack with no name', async () => {
+		await expect(sendStickerPack(JID, makePack({ name: '' }), deps)).rejects.toThrow('sticker pack needs a name')
+	})
+
+	it('allows a pack with no publisher', async () => {
+		await sendStickerPack(JID, makePack({ publisher: '' }), deps)
+		const packMsg = (relayMessage.mock.calls[0]![1] as any).stickerPackMessage
+		expect(packMsg.publisher).toBe('')
 	})
 
 	it('uploads the ZIP as sticker-pack and the tray icon as thumbnail-sticker-pack, then relays the pack message', async () => {
