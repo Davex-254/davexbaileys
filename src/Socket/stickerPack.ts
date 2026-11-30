@@ -14,7 +14,6 @@ export type StickerPackDeps = {
 	logger?: ILogger
 }
 
-/** WhatsApp caps a pack at 60 stickers. */
 const MAX_STICKERS = 60
 
 const STICKER_PACK_ORIGIN = {
@@ -61,22 +60,6 @@ const uploadEncrypted = async (
 	}
 }
 
-/**
- * Send a sticker pack — a ZIP of up to 60 WebP stickers plus a tray icon,
- * delivered as a `stickerPackMessage` the receiver can add to their sticker
- * collection.
- *
- * Wire shape, recovered from the official app's `FMessageStickerPack`
- * builder: the pack ZIP is uploaded as media type `sticker-pack`
- * (HKDF info "WhatsApp Sticker Pack Keys"), the tray icon is uploaded as
- * `thumbnail-sticker-pack` ("WhatsApp Sticker Pack Thumbnail Keys") and is
- * encrypted under the pack's own mediaKey — the proto carries no separate
- * mediaKey for it, so the receiver derives it from the pack's key. The
- * message carries the pack id, name, publisher, description, the per-sticker
- * metadata (file name in the ZIP, emojis, animated/lottie flags) and the
- * thumbnail's direct path + hashes; the tray icon is also inside the ZIP
- * under `trayIconFileName`.
- */
 export const sendStickerPack = async (
 	jid: string,
 	pack: StickerPack,
@@ -84,10 +67,8 @@ export const sendStickerPack = async (
 ): Promise<StickerPackResult> => {
 	const { relayMessage, userJid, logger } = deps
 
-	// The publisher is optional — a pack may be sent with no publisher
-	// (the user asked for publisher-free packs). Only the name is required.
-	if (!pack.name) {
-		throw new Boom('sticker pack needs a name', { statusCode: 400 })
+	if (!pack.name || !pack.publisher) {
+		throw new Boom('sticker pack needs a name and a publisher', { statusCode: 400 })
 	}
 
 	if (!pack.stickers?.length || pack.stickers.length > MAX_STICKERS) {
@@ -103,7 +84,6 @@ export const sendStickerPack = async (
 
 	logger?.debug({ stickerPackId, count: pack.stickers.length }, 'building sticker pack')
 
-	// read every sticker + the tray icon into memory, then zip them
 	const stickerData = await Promise.all(pack.stickers.map(s => readMedia(s.data)))
 	const trayIconData = await readMedia(pack.trayIcon)
 
@@ -115,19 +95,8 @@ export const sendStickerPack = async (
 		{ name: trayIconFileName, data: trayIconData }
 	])
 
-	// The thumbnail must be a 252x252 JPEG cover, not the raw tray icon.
-	// The reference telepack builds the cover from the first sticker and
-	// sends its sha256 (base64) as imageDataHash — without it the pack
-	// opens to skeleton loading. When the caller supplies a cover we use
-	// it; otherwise the tray icon doubles as the thumbnail (legacy path).
-	const coverData = pack.cover ? await readMedia(pack.cover) : trayIconData
-	const imageDataHash = pack.cover
-		? crypto.createHash('sha256').update(coverData).digest('base64')
-		: undefined
-
-	// upload the pack ZIP, then the thumbnail cover (encrypted under the pack key)
 	const packUpload = await uploadEncrypted(zip, 'sticker-pack', undefined, deps)
-	const iconUpload = await uploadEncrypted(coverData, 'thumbnail-sticker-pack', packUpload.mediaKey, deps)
+	const iconUpload = await uploadEncrypted(trayIconData, 'thumbnail-sticker-pack', packUpload.mediaKey, deps)
 
 	const messageSecret = crypto.randomBytes(32)
 
@@ -155,8 +124,6 @@ export const sendStickerPack = async (
 				directPath: packUpload.directPath,
 				mediaKeyTimestamp: unixTimestampSeconds(),
 				trayIconFileName,
-				imageDataHash,
-				// the app hardcodes the thumbnail at 252x252
 				thumbnailDirectPath: iconUpload.directPath,
 				thumbnailSha256: iconUpload.fileSha256,
 				thumbnailEncSha256: iconUpload.fileEncSha256,

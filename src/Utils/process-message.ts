@@ -22,7 +22,6 @@ import { WAMessageStubType } from '../Types'
 import { getContentType, normalizeMessageContent } from '../Utils/messages'
 import {
 	areJidsSameUser,
-	type BinaryNode,
 	isHostedLidUser,
 	isHostedPnUser,
 	isJidBroadcast,
@@ -48,6 +47,11 @@ type ProcessMessageContext = {
 	options: RequestInit
 	signalRepository: SignalRepositoryWithLIDStore
 	getMessage: SocketConfig['getMessage']
+	enqueueHistoryChunk?: (
+		notification: proto.Message.IHistorySyncNotification,
+		msgKey: WAMessageKey,
+		messageTimestamp?: any
+	) => Promise<void> | void
 }
 
 const REAL_MSG_STUB_TYPES = new Set([
@@ -59,7 +63,7 @@ const REAL_MSG_STUB_TYPES = new Set([
 
 const REAL_MSG_REQ_ME_STUB_TYPES = new Set([WAMessageStubType.GROUP_PARTICIPANT_ADD])
 
-async function storeTcTokensFromHistorySync(
+export async function storeTcTokensFromHistorySync(
 	chats: Chat[],
 	signalRepository: SignalRepositoryWithLIDStore,
 	keyStore: SignalKeyStoreWithTransaction,
@@ -108,7 +112,6 @@ async function storeTcTokensFromHistorySync(
 	if (Object.keys(entries).length) {
 		logger?.debug({ count: Object.keys(entries).length }, 'storing tctokens from history sync')
 		try {
-			// Include updated __index so cross-session pruning picks these JIDs up.
 			const indexWrite = await buildMergedTcTokenIndexWrite(keyStore, Object.keys(entries))
 			await keyStore.set({ tctoken: { ...entries, ...indexWrite } })
 		} catch (err) {
@@ -117,9 +120,7 @@ async function storeTcTokensFromHistorySync(
 	}
 }
 
-/** Cleans a received message to further processing */
 export const cleanMessage = (message: WAMessage, meId: string, meLid: string) => {
-	// ensure remoteJid and participant doesn't have device or agent in it
 	if (isHostedPnUser(message.key.remoteJid!) || isHostedLidUser(message.key.remoteJid!)) {
 		message.key.remoteJid = jidEncode(
 			jidDecode(message.key?.remoteJid!)?.user!,
@@ -139,7 +140,6 @@ export const cleanMessage = (message: WAMessage, meId: string, meLid: string) =>
 	}
 
 	const content = normalizeMessageContent(message.message)
-	// if the message has a reaction, ensure fromMe & remoteJid are from our perspective
 	if (content?.reactionMessage) {
 		normaliseKey(content.reactionMessage.key!)
 	}
@@ -149,27 +149,18 @@ export const cleanMessage = (message: WAMessage, meId: string, meLid: string) =>
 	}
 
 	function normaliseKey(msgKey: WAMessageKey) {
-		// if the reaction is from another user
-		// we've to correctly map the key to this user's perspective
 		if (!message.key.fromMe) {
-			// if the sender believed the message being reacted to is not from them
-			// we've to correct the key to be from them, or some other participant
 			msgKey.fromMe = !msgKey.fromMe
 				? areJidsSameUser(msgKey.participant || msgKey.remoteJid!, meId) ||
 					areJidsSameUser(msgKey.participant || msgKey.remoteJid!, meLid)
-				: // if the message being reacted to, was from them
-					// fromMe automatically becomes false
+				:
 					false
-			// set the remoteJid to being the same as the chat the message came from
-			// TODO: investigate inconsistencies
 			msgKey.remoteJid = message.key.remoteJid
-			// set participant of the message
 			msgKey.participant = msgKey.participant || message.key.participant
 		}
 	}
 }
 
-// TODO: target:audit AUDIT THIS FUNCTION AGAIN
 export const isRealMessage = (message: WAMessage) => {
 	const normalizedContent = normalizeMessageContent(message.message)
 	const hasSomeContent = !!getContentType(normalizedContent)
@@ -186,10 +177,6 @@ export const isRealMessage = (message: WAMessage) => {
 
 export const shouldIncrementChatUnread = (message: WAMessage) => !message.key.fromMe && !message.messageStubType
 
-/**
- * Get the ID of the chat from the given key.
- * Typically -- that'll be the remoteJid, but for broadcasts, it'll be the participant
- */
 export const getChatId = ({ remoteJid, participant, fromMe }: WAMessageKey): string => {
 	if (!remoteJid) {
 		throw new Boom('Cannot derive chat id: message key is missing remoteJid', {
@@ -211,33 +198,19 @@ export const getChatId = ({ remoteJid, participant, fromMe }: WAMessageKey): str
 }
 
 type PollContext = {
-	/** normalised jid of the person that created the poll */
 	pollCreatorJid: string
-	/** ID of the poll creation message */
 	pollMsgId: string
-	/** poll creation message enc key */
 	pollEncKey: Uint8Array
-	/** jid of the person that voted */
 	voterJid: string
 }
 
 type EventContext = {
-	/** normalised jid of the person that created the event */
 	eventCreatorJid: string
-	/** ID of the event creation message */
 	eventMsgId: string
-	/** event creation message enc key */
 	eventEncKey: Uint8Array
-	/** jid of the person that responded */
 	responderJid: string
 }
 
-/**
- * Decrypt a poll vote
- * @param vote encrypted vote
- * @param ctx additional info about the poll required for decryption
- * @returns list of SHA256 options
- */
 export function decryptPollVote(
 	{ encPayload, encIv }: proto.Message.IPollEncValue,
 	{ pollCreatorJid, pollMsgId, pollEncKey, voterJid }: PollContext
@@ -262,14 +235,6 @@ export function decryptPollVote(
 	}
 }
 
-/**
- * Encrypt a poll vote — the exact mirror of {@link decryptPollVote}.
- * The vote is an AES-256-GCM encryption of a PollVoteMessage whose
- * selectedOptions are the SHA-256 hashes of the voted option names.
- * @param vote plaintext vote (SHA-256 hashes of the voted option names)
- * @param ctx additional info about the poll required for encryption
- * @returns the encrypted vote ({ encPayload, encIv })
- */
 export function encryptPollVote(
 	{ selectedOptions }: { selectedOptions: Uint8Array[] },
 	{ pollCreatorJid, pollMsgId, pollEncKey, voterJid }: PollContext
@@ -296,32 +261,6 @@ export function encryptPollVote(
 	}
 }
 
-/**
- * Build the vote nodes for a channel (newsletter) poll vote. Unlike a
- * group poll vote, a channel vote is sent UNENCRYPTED: each `<vote>` node
- * carries the raw SHA-256 hash of the voted option name as its content
- * — the same hash `encryptPollVote` puts inside the encrypted
- * PollVoteMessage for group polls, but with no AES-GCM envelope around
- * it. The caller sends these inside a `<votes>` child of a
- * `<message type="poll" server_id="<parent poll server id>">` stanza
- * carrying a `<meta polltype="vote">` child (see `newsletterSendPollVote`).
- * @param optionNames voted option names, in the order they were picked
- * @returns one `<vote>` node per option name
- */
-export function buildNewsletterPollVotes(optionNames: string[]): BinaryNode[] {
-	return optionNames.map(name => ({
-		tag: 'vote',
-		attrs: {},
-		content: sha256(Buffer.from(name))
-	}))
-}
-
-/**
- * Decrypt an event response
- * @param response encrypted event response
- * @param ctx additional info about the event required for decryption
- * @returns event response message
- */
 export function decryptEventResponse(
 	{ encPayload, encIv }: proto.Message.IPollEncValue,
 	{ eventCreatorJid, eventMsgId, eventEncKey, responderJid }: EventContext
@@ -357,7 +296,8 @@ const processMessage = async (
 		keyStore,
 		logger,
 		options,
-		getMessage
+		getMessage,
+		enqueueHistoryChunk
 	}: ProcessMessageContext
 ) => {
 	const meId = creds.me!.id
@@ -369,7 +309,6 @@ const processMessage = async (
 	if (isRealMsg) {
 		chat.messages = [{ message }]
 		chat.conversationTimestamp = toNumber(message.messageTimestamp)
-		// only increment unread count if not CIPHERTEXT and from another person
 		if (shouldIncrementChatUnread(message)) {
 			chat.unreadCount = (chat.unreadCount || 0) + 1
 		}
@@ -377,8 +316,6 @@ const processMessage = async (
 
 	const content = normalizeMessageContent(message.message)
 
-	// unarchive chat if it's a real message, or someone reacted to our message
-	// and we've the unarchive chats setting on
 	if ((isRealMsg || content?.reactionMessage?.key?.fromMe) && accountSettings?.unarchiveChats) {
 		chat.archived = false
 		chat.readOnly = false
@@ -386,26 +323,6 @@ const processMessage = async (
 
 	const protocolMsg = content?.protocolMessage
 	if (protocolMsg) {
-		// Mirror whatsmeow's `handleProtocolMessage` guard, but applied only to
-		// the protocol message types that originate from our own device — an
-		// attacker could otherwise spoof any of these to manipulate local state.
-		//
-		// Self-only types (drop if `!fromMe`):
-		//   - HISTORY_SYNC_NOTIFICATION                 (our phone driving history sync)
-		//   - APP_STATE_SYNC_KEY_SHARE                  (key share between our devices)
-		//   - LID_MIGRATION_MAPPING_SYNC                (server-initiated via our phone)
-		//   - PEER_DATA_OPERATION_REQUEST_RESPONSE_MESSAGE (response from our phone to our PDO request)
-		//
-		// Cross-user types (must NOT be dropped — legitimately arrive from others):
-		//   - REVOKE
-		//   - MESSAGE_EDIT
-		//   - EPHEMERAL_SETTING
-		//   - GROUP_MEMBER_LABEL_CHANGE
-		//
-		// See https://github.com/tulir/whatsmeow/blob/8d3700152a/message.go#L842-L845
-		// for the reference architecture — whatsmeow's `handleProtocolMessage`
-		// only contains self-only types because edits are unwrapped from
-		// `EditedMessage` BEFORE this dispatch and revokes aren't routed here.
 		const SELF_ONLY_TYPES = new Set<proto.Message.ProtocolMessage.Type>([
 			proto.Message.ProtocolMessage.Type.HISTORY_SYNC_NOTIFICATION,
 			proto.Message.ProtocolMessage.Type.APP_STATE_SYNC_KEY_SHARE,
@@ -442,33 +359,36 @@ const processMessage = async (
 				)
 
 				if (process) {
-					// TODO: investigate
-					if (histNotification.syncType !== proto.HistorySync.HistorySyncType.ON_DEMAND) {
-						ev.emit('creds.update', {
-							processedHistoryMessages: [
-								...(creds.processedHistoryMessages || []),
-								{ key: message.key, messageTimestamp: message.messageTimestamp }
-							]
+					if (enqueueHistoryChunk) {
+						await enqueueHistoryChunk(histNotification, message.key, message.messageTimestamp)
+					} else {
+						if (histNotification.syncType !== proto.HistorySync.HistorySyncType.ON_DEMAND) {
+							ev.emit('creds.update', {
+								processedHistoryMessages: [
+									...(creds.processedHistoryMessages || []),
+									{ key: message.key, messageTimestamp: message.messageTimestamp }
+								]
+							})
+						}
+
+						const data = await downloadAndProcessHistorySyncNotification(histNotification, options, logger)
+
+						if (data.lidPnMappings?.length) {
+							logger?.debug({ count: data.lidPnMappings.length }, 'processing LID-PN mappings from history sync')
+							await signalRepository.lidMapping
+								.storeLIDPNMappings(data.lidPnMappings)
+								.catch(err => logger?.warn({ err }, 'failed to store LID-PN mappings from history sync'))
+						}
+
+						await storeTcTokensFromHistorySync(data.chats, signalRepository, keyStore, logger)
+
+						ev.emit('messaging-history.set', {
+							...data,
+							isLatest: histNotification.syncType !== proto.HistorySync.HistorySyncType.ON_DEMAND ? isLatest : undefined,
+							chunkOrder: histNotification.chunkOrder,
+							peerDataRequestSessionId: histNotification.peerDataRequestSessionId
 						})
 					}
-
-					const data = await downloadAndProcessHistorySyncNotification(histNotification, options, logger)
-
-					if (data.lidPnMappings?.length) {
-						logger?.debug({ count: data.lidPnMappings.length }, 'processing LID-PN mappings from history sync')
-						await signalRepository.lidMapping
-							.storeLIDPNMappings(data.lidPnMappings)
-							.catch(err => logger?.warn({ err }, 'failed to store LID-PN mappings from history sync'))
-					}
-
-					await storeTcTokensFromHistorySync(data.chats, signalRepository, keyStore, logger)
-
-					ev.emit('messaging-history.set', {
-						...data,
-						isLatest: histNotification.syncType !== proto.HistorySync.HistorySyncType.ON_DEMAND ? isLatest : undefined,
-						chunkOrder: histNotification.chunkOrder,
-						peerDataRequestSessionId: histNotification.peerDataRequestSessionId
-					})
 				}
 
 				break
@@ -516,33 +436,24 @@ const processMessage = async (
 			case proto.Message.ProtocolMessage.Type.PEER_DATA_OPERATION_REQUEST_RESPONSE_MESSAGE:
 				const response = protocolMsg.peerDataOperationRequestResponseMessage!
 				if (response) {
-					// TODO: IMPLEMENT HISTORY SYNC ETC (sticker uploads etc.).
 					const peerDataOperationResult = response.peerDataOperationResult || []
 					for (const result of peerDataOperationResult) {
 						const retryResponse = result?.placeholderMessageResendResponse
-						//eslint-disable-next-line max-depth
 						if (!retryResponse?.webMessageInfoBytes) {
 							continue
 						}
 
-						//eslint-disable-next-line max-depth
 						try {
 							const webMessageInfo = proto.WebMessageInfo.decode(retryResponse.webMessageInfoBytes)
 							const msgId = webMessageInfo.key?.id
-							// Retrieve cached original message data (preserves LID details,
-							// timestamps, etc. that the phone may omit in its PDO response)
 							const cachedData = msgId ? await placeholderResendCache?.get<Partial<WAMessage> | true>(msgId) : undefined
-							//eslint-disable-next-line max-depth
 							if (msgId) {
 								await placeholderResendCache?.del(msgId)
 							}
 
 							let finalMsg: WAMessage
-							//eslint-disable-next-line max-depth
 							if (cachedData && typeof cachedData === 'object') {
-								// Apply decoded message content onto cached metadata (preserves LID etc.)
 								cachedData.message = webMessageInfo.message
-								//eslint-disable-next-line max-depth
 								if (webMessageInfo.messageTimestamp) {
 									cachedData.messageTimestamp = webMessageInfo.messageTimestamp
 								}
@@ -569,7 +480,6 @@ const processMessage = async (
 			case proto.Message.ProtocolMessage.Type.MESSAGE_EDIT:
 				ev.emit('messages.update', [
 					{
-						// flip the sender / fromMe properties because they're in the perspective of the sender
 						key: { ...message.key, id: protocolMsg.key?.id },
 						update: {
 							message: {
@@ -630,13 +540,11 @@ const processMessage = async (
 		const encEventResponse = content.encEventResponseMessage
 		const creationMsgKey = encEventResponse.eventCreationMessageKey!
 
-		// we need to fetch the event creation message to get the event enc key
 		const eventMsg = await getMessage(creationMsgKey)
 		if (eventMsg) {
 			try {
 				const meIdNormalised = jidNormalizedUser(meId)
 
-				// all jids need to be PN
 				const eventCreatorKey = creationMsgKey.participant || creationMsgKey.remoteJid!
 				const eventCreatorPn = isLidUser(eventCreatorKey)
 					? await signalRepository.lidMapping.getPNForLID(eventCreatorKey)
@@ -682,7 +590,6 @@ const processMessage = async (
 		}
 	} else if (message.messageStubType) {
 		const jid = message.key?.remoteJid!
-		//let actor = whatsappID (message.participant)
 		let participants: GroupParticipant[]
 		const emitParticipantsUpdate = (action: ParticipantAction) =>
 			ev.emit('group-participants.update', {
@@ -718,28 +625,17 @@ const processMessage = async (
 			})
 		}
 
-		const participantsIncludesMe = () => participants.find(jid => areJidsSameUser(meId, jid.phoneNumber)) // ADD SUPPORT FOR LID
+		const participantsIncludesMe = () => participants.find(jid => areJidsSameUser(meId, jid.phoneNumber))
 
 		switch (message.messageStubType) {
 			case WAMessageStubType.GROUP_PARTICIPANT_CHANGE_NUMBER:
-				// Params are JSON participant objects (see
-				// handleGroupNotification 'modify'), but a bare JID
-				// param must not kill the event with a JSON.parse
-				// throw — fall back to a bare { id } participant.
-				participants = (message.messageStubParameters || []).map((a: any) => {
-					try {
-						return typeof a === 'string' ? JSON.parse(a) : a
-					} catch {
-						return { id: String(a) }
-					}
-				}) || []
+				participants = message.messageStubParameters.map((a: any) => JSON.parse(a as string)) || []
 				emitParticipantsUpdate('modify')
 				break
 			case WAMessageStubType.GROUP_PARTICIPANT_LEAVE:
 			case WAMessageStubType.GROUP_PARTICIPANT_REMOVE:
 				participants = message.messageStubParameters.map((a: any) => JSON.parse(a as string)) || []
 				emitParticipantsUpdate('remove')
-				// mark the chat read only if you left the group
 				if (participantsIncludesMe()) {
 					chat.readOnly = true
 				}
@@ -793,62 +689,14 @@ const processMessage = async (
 				const approvalMode = message.messageStubParameters?.[0]
 				emitGroupUpdate({ joinApprovalMode: approvalMode === 'on' })
 				break
-			case WAMessageStubType.GROUP_MEMBERSHIP_JOIN_APPROVAL_REQUEST_NON_ADMIN_ADD: // TODO: Add other events
+			case WAMessageStubType.GROUP_MEMBERSHIP_JOIN_APPROVAL_REQUEST_NON_ADMIN_ADD:
 				const participant = JSON.parse(message.messageStubParameters?.[0]) as LIDMapping
 				const action = message.messageStubParameters?.[1] as RequestJoinAction
 				const method = message.messageStubParameters?.[2] as RequestJoinMethod
 				emitGroupRequestJoin(participant, action, method)
 				break
 		}
-	} /*  else if(content?.pollUpdateMessage) {
-		const creationMsgKey = content.pollUpdateMessage.pollCreationMessageKey!
-		// we need to fetch the poll creation message to get the poll enc key
-		// TODO: make standalone, remove getMessage reference
-		// TODO: Remove entirely
-		const pollMsg = await getMessage(creationMsgKey)
-		if(pollMsg) {
-			const meIdNormalised = jidNormalizedUser(meId)
-			const pollCreatorJid = getKeyAuthor(creationMsgKey, meIdNormalised)
-			const voterJid = getKeyAuthor(message.key, meIdNormalised)
-			const pollEncKey = pollMsg.messageContextInfo?.messageSecret!
-
-			try {
-				const voteMsg = decryptPollVote(
-					content.pollUpdateMessage.vote!,
-					{
-						pollEncKey,
-						pollCreatorJid,
-						pollMsgId: creationMsgKey.id!,
-						voterJid,
-					}
-				)
-				ev.emit('messages.update', [
-					{
-						key: creationMsgKey,
-						update: {
-							pollUpdates: [
-								{
-									pollUpdateMessageKey: message.key,
-									vote: voteMsg,
-									senderTimestampMs: (content.pollUpdateMessage.senderTimestampMs! as Long).toNumber(),
-								}
-							]
-						}
-					}
-				])
-			} catch(err) {
-				logger?.warn(
-					{ err, creationMsgKey },
-					'failed to decrypt poll vote'
-				)
-			}
-		} else {
-			logger?.warn(
-				{ creationMsgKey },
-				'poll creation message not found, cannot decrypt update'
-			)
-		}
-		} */
+}
 
 	if (Object.keys(chat).length > 1) {
 		ev.emit('chats.update', [chat])

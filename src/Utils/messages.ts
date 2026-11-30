@@ -1,5 +1,5 @@
 import { Boom } from '@hapi/boom'
-import { randomBytes } from 'crypto'
+import { randomBytes, randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
 import { type Transform } from 'stream'
 import { proto } from '../../WAProto/index.js'
@@ -20,8 +20,6 @@ import type {
 	MessageGenerationOptionsFromContent,
 	MessageUserReceipt,
 	MessageWithContextInfo,
-	NativeFlowButton,
-	NativeFlowButtonShorthand,
 	WAMediaUpload,
 	WAMessage,
 	WAMessageContent,
@@ -43,7 +41,6 @@ import {
 	type MediaDownloadOptions
 } from './messages-media'
 import { shouldIncludeReportingToken } from './reporting-utils'
-import { markdownToAIRichResponse } from './rich-response'
 
 type ExtractByKey<T, K extends PropertyKey> = T extends Record<K, any> ? T : never
 type RequireKey<T, K extends keyof T> = T & {
@@ -90,11 +87,6 @@ const MessageTypeProto = {
 	document: WAProto.Message.DocumentMessage
 } as const
 
-/**
- * Uses a regex to test whether the string contains a URL, and returns the URL if it does.
- * @param text eg. hello https://google.com
- * @returns the URL, eg. https://google.com
- */
 export const extractUrlFromText = (text: string) => text.match(URL_REGEX)?.[0]
 
 export const generateLinkPreviewIfRequired = async (
@@ -108,7 +100,6 @@ export const generateLinkPreviewIfRequired = async (
 			const urlInfo = await getUrlInfo(url)
 			return urlInfo
 		} catch (error: any) {
-			// ignore if fails
 			logger?.warn({ trace: error.stack }, 'url generation failed')
 		}
 	}
@@ -164,7 +155,6 @@ export const prepareWAMessageMedia = async (
 		media: (message as any)[mediaType]
 	}
 	delete (uploadData as any)[mediaType]
-	// check if cacheable + generate cache key
 	const cacheableKey =
 		typeof uploadData.media === 'object' &&
 		'url' in uploadData.media &&
@@ -204,27 +194,39 @@ export const prepareWAMessageMedia = async (
 		)
 
 		const fileSha256B64 = fileSha256.toString('base64')
-		const { directPath, thumbnailDirectPath, thumbnailSha256 } = await options.upload(filePath, {
+		const uploadResult = await options.upload(filePath, {
 			fileEncSha256B64: fileSha256B64,
 			mediaType: mediaType,
 			timeoutMs: options.mediaUploadTimeoutMs,
 			newsletter: true
 		})
+		const { directPath, thumbnailDirectPath, thumbnailSha256 } = uploadResult
 
 		await fs.unlink(filePath)
 
+		if (!directPath) {
+			throw new Boom('Newsletter media upload returned no directPath', { statusCode: 500 })
+		}
+
+		const mediaPayload: any = {
+			directPath,
+			fileSha256,
+			fileLength,
+			mimetype: uploadData.mimetype,
+			caption: uploadData.caption,
+			jpegThumbnail: uploadData.jpegThumbnail,
+			height: uploadData.height,
+			width: uploadData.width,
+			ptt: uploadData.ptt,
+			seconds: uploadData.seconds,
+			fileName: uploadData.fileName,
+			thumbnailDirectPath,
+			thumbnailSha256: thumbnailSha256 ? Buffer.from(thumbnailSha256, 'base64') : undefined
+		}
+		Object.keys(mediaPayload).forEach((k) => mediaPayload[k] === undefined && delete mediaPayload[k])
+
 		const obj = WAProto.Message.fromObject({
-			// todo: add more support here
-			[`${mediaType}Message`]: (MessageTypeProto as any)[mediaType].fromObject({
-				// url intentionally omitted — newsletters use directPath only
-				directPath,
-				fileSha256,
-				fileLength,
-				thumbnailDirectPath,
-				thumbnailSha256: thumbnailSha256 ? Buffer.from(thumbnailSha256, 'base64') : undefined,
-				...uploadData,
-				media: undefined
-			})
+			[`${mediaType}Message`]: (MessageTypeProto as any)[mediaType].fromObject(mediaPayload)
 		})
 
 		if (uploadData.ptv) {
@@ -363,18 +365,12 @@ export const prepareDisappearingMessageSettingContent = (ephemeralExpiration?: n
 	return WAProto.Message.fromObject(content)
 }
 
-/**
- * Generate forwarded message content like WA does
- * @param message the message to forward
- * @param options.forceForward will show the message as forwarded even if it is from you
- */
 export const generateForwardMessageContent = (message: WAMessage, forceForward?: boolean) => {
 	let content = message.message
 	if (!content) {
 		throw new Boom('no content in message', { statusCode: 400 })
 	}
 
-	// hacky copy
 	content = normalizeMessageContent(content)
 	content = proto.Message.decode(proto.Message.encode(content!).finish())
 
@@ -414,136 +410,6 @@ export const hasNonNullishProperty = <K extends PropertyKey>(
 
 function hasOptionalProperty<T, K extends PropertyKey>(obj: T, key: K): obj is WithKey<T, K> {
 	return typeof obj === 'object' && obj !== null && key in obj && (obj as any)[key] !== null
-}
-
-/**
- * Build the native-flow button array for an interactiveMessage.
- *
- * Each entry of `nativeFlow` is either a shorthand button ({ id }, { copy },
- * { url }, { call }, { sections }) or an already-shaped native-flow row
- * which is passed through untouched.
- *
- * Optional top-level extras:
- * - offerText (+ offerUrl, offerCode, offerExpiration) -> limited_time_offer
- * - optionText (+ optionTitle) -> bottom_sheet
- */
-export const prepareNativeFlowButtons = (
-	message: {
-		nativeFlow: NativeFlowButton[] | { buttons: NativeFlowButton[] }
-		offerText?: string
-		offerUrl?: string
-		offerCode?: string
-		offerExpiration?: number
-		optionText?: string
-		optionTitle?: string
-	}
-): proto.Message.InteractiveMessage.INativeFlowMessage => {
-	const buttons = message.nativeFlow
-	const isButtonsFieldArray = Array.isArray(buttons)
-	const correctedField = isButtonsFieldArray ? buttons : buttons.buttons
-	const messageParamsJson: { limited_time_offer?: unknown; bottom_sheet?: unknown } = {}
-	if (hasOptionalProperty(message, 'offerText') && !!message.offerText) {
-		Object.assign(messageParamsJson, {
-			limited_time_offer: {
-				text: message.offerText,
-				url: message.offerUrl,
-				copy_code: message.offerCode,
-				expiration_time: message.offerExpiration
-			}
-		})
-	}
-	if (hasOptionalProperty(message, 'optionText') && !!message.optionText) {
-		Object.assign(messageParamsJson, {
-			bottom_sheet: {
-				in_thread_buttons_limit: 1,
-				divider_indices: Array.from({ length: correctedField.length }, (_, index) => index),
-				list_title: message.optionTitle || '📄 Select Options',
-				button_title: message.optionText
-			}
-		})
-	}
-	return {
-		buttons: correctedField.map(button => {
-			const shorthand = button as NativeFlowButtonShorthand
-			const buttonText = shorthand.text || shorthand.buttonText
-			const buttonIcon = shorthand.icon?.toUpperCase()
-			if (hasOptionalProperty(button, 'id') && !!button.id) {
-				return {
-					name: 'quick_reply',
-					buttonParamsJson: JSON.stringify({
-						display_text: buttonText || '👉🏻 Click',
-						id: button.id,
-						icon: buttonIcon
-					})
-				}
-			} else if (hasOptionalProperty(button, 'copy') && !!button.copy) {
-				return {
-					name: 'cta_copy',
-					buttonParamsJson: JSON.stringify({
-						display_text: buttonText || '📋 Copy',
-						copy_code: button.copy,
-						icon: buttonIcon
-					})
-				}
-			} else if (hasOptionalProperty(button, 'url') && !!button.url) {
-				return {
-					name: 'cta_url',
-					buttonParamsJson: JSON.stringify({
-						display_text: buttonText || '🌐 Visit',
-						url: button.url,
-						merchant_url: button.url,
-						webview_interaction: button.useWebview,
-						icon: buttonIcon
-					})
-				}
-			} else if (hasOptionalProperty(button, 'call') && !!button.call) {
-				return {
-					name: 'cta_call',
-					buttonParamsJson: JSON.stringify({
-						display_text: buttonText || '📞 Call',
-						phone_number: button.call,
-						icon: buttonIcon
-					})
-				}
-			} else if (hasOptionalProperty(button, 'sections') && !!button.sections) {
-				return {
-					name: 'single_select',
-					buttonParamsJson: JSON.stringify({
-						title: buttonText || '📋 Select',
-						sections: button.sections,
-						icon: buttonIcon
-					})
-				}
-			}
-			return button as proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton
-		}),
-		messageParamsJson: JSON.stringify(messageParamsJson)
-	}
-}
-
-/** Media types that are valid at the top of an interactiveMessage header. */
-export const hasValidInteractiveHeader = (message: WAMessageContent): boolean => {
-	return !!(
-		message.imageMessage ||
-		message.videoMessage ||
-		message.documentMessage ||
-		message.productMessage ||
-		message.locationMessage
-	)
-}
-
-/**
- * Determines whether a message needs a biz binary node on the outgoing stanza.
- * Interactive shapes (buttons/list/template/native-flow) are rejected or
- * rendered stripped without it.
- */
-export const shouldIncludeBizBinaryNode = (message: WAMessageContent): boolean => {
-	return !!(
-		message.buttonsMessage ||
-		message.listMessage ||
-		message.templateMessage ||
-		(message.interactiveMessage && message.interactiveMessage.nativeFlowMessage)
-	)
 }
 
 export const generateWAMessageContent = async (
@@ -587,10 +453,6 @@ export const generateWAMessageContent = async (
 		}
 
 		m.extendedTextMessage = extContent
-	} else if (hasNonNullishProperty(message, 'markdownTable')) {
-		const richResponse = markdownToAIRichResponse(message.markdownTable, { title: message.tableTitle })
-		richResponse.contextInfo = { ...richResponse.contextInfo, ...message.contextInfo }
-		m.botForwardedMessage = { message: { richResponseMessage: richResponse } }
 	} else if (hasNonNullishProperty(message, 'contacts')) {
 		const contactLen = message.contacts.contacts.length
 		if (!contactLen) {
@@ -633,8 +495,6 @@ export const generateWAMessageContent = async (
 
 		m.groupInviteMessage.groupJid = message.groupInvite.jid
 		m.groupInviteMessage.groupName = message.groupInvite.subject
-		//TODO: use built-in interface and get disappearing mode info etc.
-		//TODO: cache / use store!?
 		if (options.getProfilePicUrl) {
 			const pfpUrl = await options.getProfilePicUrl(message.groupInvite.jid, 'preview')
 			if (pfpUrl) {
@@ -695,7 +555,6 @@ export const generateWAMessageContent = async (
 		}
 
 		m.messageContextInfo = {
-			// encKey
 			messageSecret: message.event.messageSecret || randomBytes(32)
 		}
 
@@ -708,71 +567,39 @@ export const generateWAMessageContent = async (
 		m.eventMessage.isScheduleCall = message.event.isScheduleCall ?? false
 		m.eventMessage.location = message.event.location
 	} else if (hasNonNullishProperty(message, 'poll')) {
-		// `selectableOptionsCount` is the proto field name; `selectableCount` is the
-		// historic Baileys name. Accept both, with the proto name winning.
-		const selectableCount = message.poll.selectableOptionsCount ?? message.poll.selectableCount ?? 0
-		const toAnnouncementGroup = message.poll.toAnnouncementGroup ?? false
-		const pollType = message.poll.pollType ?? proto.Message.PollType.POLL
+		message.poll.selectableCount ||= 0
+		message.poll.toAnnouncementGroup ||= false
 
 		if (!Array.isArray(message.poll.values)) {
 			throw new Boom('Invalid poll values', { statusCode: 400 })
 		}
 
-		if (selectableCount < 0 || selectableCount > message.poll.values.length) {
+		if (message.poll.selectableCount < 0 || message.poll.selectableCount > message.poll.values.length) {
 			throw new Boom(`poll.selectableCount in poll should be >= 0 and <= ${message.poll.values.length}`, {
 				statusCode: 400
 			})
 		}
 
-		if (pollType === proto.Message.PollType.QUIZ) {
-			if (selectableCount !== 1) {
-				throw new Boom('quiz polls must allow exactly one selection', { statusCode: 400 })
-			}
-
-			if (!message.poll.correctAnswer) {
-				throw new Boom('quiz polls need a correctAnswer', { statusCode: 400 })
-			}
-
-			if (!message.poll.values.includes(message.poll.correctAnswer)) {
-				throw new Boom('quiz correctAnswer must be one of the poll values', { statusCode: 400 })
-			}
-		}
-
-		if (message.poll.endTime !== undefined && message.poll.endTime <= Date.now() / 1000) {
-			throw new Boom('poll endTime must be in the future', { statusCode: 400 })
-		}
-
 		m.messageContextInfo = {
-			// encKey
 			messageSecret: message.poll.messageSecret || randomBytes(32)
 		}
 
-		const pollCreationMessage: proto.Message.IPollCreationMessage = {
+		const pollCreationMessage = {
 			name: message.poll.name,
-			selectableOptionsCount: selectableCount,
-			options: message.poll.values.map(optionName => ({ optionName })),
-			pollType,
-			correctAnswer: message.poll.correctAnswer ? { optionName: message.poll.correctAnswer } : undefined,
-			endTime: message.poll.endTime,
-			hideParticipantName: message.poll.hideParticipantName,
-			allowAddOption: message.poll.allowAddOption
+			selectableOptionsCount: message.poll.selectableCount,
+			options: message.poll.values.map(optionName => ({ optionName }))
 		}
 
-		if (toAnnouncementGroup) {
-			// poll v2 is for community announcement groups (single select and multiple)
+		if (message.poll.toAnnouncementGroup) {
 			m.pollCreationMessageV2 = pollCreationMessage
 		} else {
-			if (selectableCount === 1) {
-				//poll v3 is for single select polls
+			if (message.poll.selectableCount === 1) {
 				m.pollCreationMessageV3 = pollCreationMessage
 			} else {
-				// poll for multiple choice polls
 				m.pollCreationMessage = pollCreationMessage
 			}
 		}
 	} else if (hasNonNullishProperty(message, 'pollAddOption')) {
-		// Add one option to an existing poll. The option hash is the same SHA-256
-		// of the option name the vote aggregation uses to match votes to options.
 		if (!message.pollAddOption.option) {
 			throw new Boom('pollAddOption needs an option', { statusCode: 400 })
 		}
@@ -785,12 +612,8 @@ export const generateWAMessageContent = async (
 			}
 		}
 	} else if (hasNonNullishProperty(message, 'pollUpdateMessage')) {
-		// Manual poll vote update, with a pre-encrypted vote. Voting is usually
-		// handled internally; this is the raw passthrough for callers that
-		// encrypted the vote themselves.
 		m.pollUpdateMessage = message.pollUpdateMessage
 	} else if (hasNonNullishProperty(message, 'pollAddOptionMessage')) {
-		// Raw poll add-option message, with a pre-built option.
 		m.pollAddOptionMessage = message.pollAddOptionMessage
 	} else if (hasNonNullishProperty(message, 'album')) {
 		m.albumMessage = {
@@ -814,119 +637,191 @@ export const generateWAMessageContent = async (
 			}
 		}
 	} else {
-		m = await prepareWAMessageMedia(message as AnyMediaMessageContent, options)
+		m = await prepareWAMessageMedia(message as any, options)
 	}
 
-	// Interactive messages: native-flow buttons wrap the content built above
-	// (a text body, or a prepared media header). `interactiveButtons` is the
-	// gifted-btns-style alias for `nativeFlow`. This is a second stage, not
-	// another branch of the chain above: `{ text, nativeFlow }` must reach
-	// here, and the text branch above would swallow it first.
-	if ('nativeFlow' in message || 'interactiveButtons' in message) {
-		const flowButtons = message.nativeFlow ?? message.interactiveButtons
-		if (!flowButtons) {
-			throw new Boom('nativeFlow buttons are required', { statusCode: 400 })
+	if (hasOptionalProperty(message, 'buttons') && !!(message as any).buttons) {
+		const ButtonType = proto.Message.ButtonsMessage.HeaderType
+		const buttonsMessage: any = {
+			buttons: (message as any).buttons.map((b: any) => ({
+				...b,
+				type: proto.Message.ButtonsMessage.Button.Type.RESPONSE
+			}))
 		}
-		const flowMessage = { ...message, nativeFlow: flowButtons }
-		const interactiveMessage: proto.Message.IInteractiveMessage = {
-			nativeFlowMessage: prepareNativeFlowButtons(flowMessage)
-		}
-		if (hasOptionalProperty(message, 'bizJid')) {
-			interactiveMessage.collectionMessage = {
-				bizJid: message.bizJid,
-				id: message.id,
-				messageVersion: 1
-			}
-		} else if (hasOptionalProperty(message, 'shopSurface')) {
-			interactiveMessage.shopStorefrontMessage = {
-				surface: message.shopSurface as unknown as proto.Message.InteractiveMessage.ShopMessage.Surface,
-				id: message.id,
-				messageVersion: 1
-			}
-		}
-		if (hasOptionalProperty(message, 'text')) {
-			interactiveMessage.body = { text: message.text }
+		if ('text' in message) {
+			buttonsMessage.contentText = (message as any).text
+			buttonsMessage.headerType = ButtonType.EMPTY
 		} else {
-			if (hasOptionalProperty(message, 'caption')) {
-				const isValidHeader = hasValidInteractiveHeader(m)
-				if (!isValidHeader) {
-					throw new Boom('Invalid media type for interactive message header', { statusCode: 400 })
-				}
-				interactiveMessage.header = {
-					title: message.title || '',
-					subtitle: message.subtitle || '',
-					hasMediaAttachment: isValidHeader
-				}
-				interactiveMessage.body = { text: message.caption }
-			}
-			// NOTE: the reference also sets interactiveMessage.jpegThumbnail
-			// from message.thumbnail, but neither proto defines that field on
-			// InteractiveMessage, so it is dropped on encode — omitted here.
-			if (interactiveMessage.header) {
-				Object.assign(interactiveMessage.header, m)
+			if ('caption' in message) buttonsMessage.contentText = (message as any).caption
+			const type = Object.keys(m)[0]!.replace('Message', '').toUpperCase()
+			buttonsMessage.headerType = (ButtonType as any)[type]
+			Object.assign(buttonsMessage, m)
+		}
+		if ('footer' in message && !!(message as any).footer) {
+			buttonsMessage.footerText = (message as any).footer
+		}
+		m = { buttonsMessage }
+	} else if (hasOptionalProperty(message, 'templateButtons') && !!(message as any).templateButtons) {
+		const msg: any = { hydratedButtons: (message as any).templateButtons }
+		if ('text' in message) {
+			msg.hydratedContentText = (message as any).text
+		} else {
+			if ('caption' in message) msg.hydratedContentText = (message as any).caption
+			Object.assign(msg, m)
+		}
+		if ('footer' in message && !!(message as any).footer) {
+			msg.hydratedFooterText = (message as any).footer
+		}
+		m = {
+			templateMessage: {
+				fourRowTemplate: msg,
+				hydratedTemplate: msg
 			}
 		}
-		if (hasOptionalProperty(message, 'audioFooter')) {
-			const { audioMessage } = await prepareWAMessageMedia({ audio: message.audioFooter }, options)
-			interactiveMessage.footer = {
-				audioMessage,
-				hasMediaAttachment: true
+	}
+
+	if (hasOptionalProperty(message, 'sections') && !!(message as any).sections) {
+		const listMessage: any = {
+			sections: (message as any).sections,
+			buttonText: (message as any).buttonText,
+			title: (message as any).title,
+			footerText: (message as any).footer,
+			description: (message as any).text,
+			listType: proto.Message.ListMessage.ListType.SINGLE_SELECT
+		}
+		m = { listMessage }
+	}
+
+	if (hasOptionalProperty(message, 'interactiveButtons') && !!(message as any).interactiveButtons) {
+		const rawButtons: any[] = (message as any).interactiveButtons
+		const processedButtons = rawButtons.map((btn: any) => {
+			const isUrlBtn = btn.name === 'cta_url' || btn.name === 'open_webview'
+			if (isUrlBtn) {
+				let bp: any = {}
+				if (btn.buttonParamsJson) {
+					try { bp = typeof btn.buttonParamsJson === 'string' ? JSON.parse(btn.buttonParamsJson) : btn.buttonParamsJson } catch {}
+				}
+				const url = btn.url || bp.url || bp.landing_page_url || ''
+				return {
+					name: 'cta_url',
+					buttonParamsJson: JSON.stringify({
+						display_text: bp.display_text || btn.displayText || 'Open',
+						url,
+						landing_page_url: bp.landing_page_url || url,
+						merchant_url: bp.merchant_url || url,
+						webview_presentation: bp.webview_presentation || null,
+						webview_interaction: bp.webview_interaction !== undefined ? bp.webview_interaction : true,
+						payment_link_preview: bp.payment_link_preview !== undefined ? bp.payment_link_preview : false
+					})
+				}
 			}
-		} else if (hasOptionalProperty(message, 'footer')) {
-			interactiveMessage.footer = { text: message.footer }
+			return btn
+		})
+		let messageParamsJson: string | undefined = (message as any).messageParamsJson
+		const hasUrlButtons = rawButtons.some((b: any) => b.name === 'cta_url' || b.name === 'open_webview')
+		if (!messageParamsJson && hasUrlButtons) {
+			const urlBtns = rawButtons.filter((b: any) => b.name === 'cta_url' || b.name === 'open_webview')
+			const tapTargetList = urlBtns.map((b: any, i: number) => {
+				let canonicalUrl = ''
+				if (b.buttonParamsJson) {
+					try {
+						const bp = typeof b.buttonParamsJson === 'string' ? JSON.parse(b.buttonParamsJson) : b.buttonParamsJson
+						canonicalUrl = bp.landing_page_url || bp.url || ''
+					} catch {}
+				} else {
+					canonicalUrl = b.url || ''
+				}
+				return { canonical_url: canonicalUrl, url_type: 'STATIC', button_index: i, tap_target_format: 1 }
+			})
+			messageParamsJson = JSON.stringify({
+				bottom_sheet: { in_thread_buttons_limit: 3, divider_indices: [] },
+				tap_target_configuration: tapTargetList.length > 0 ? tapTargetList[0] : {},
+				tap_target_list: tapTargetList
+			})
+		}
+		const interactiveMessage: any = {
+			nativeFlowMessage: WAProto.Message.InteractiveMessage.NativeFlowMessage.fromObject({
+				buttons: processedButtons,
+				messageVersion: 1,
+				...(messageParamsJson ? { messageParamsJson } : {})
+			})
+		}
+		if ('text' in message) {
+			interactiveMessage.body = { text: (message as any).text }
+		} else if ('caption' in message) {
+			interactiveMessage.body = { text: (message as any).caption }
+			interactiveMessage.header = {
+				title: (message as any).title,
+				subtitle: (message as any).subtitle,
+				hasMediaAttachment: !!(message as any).media
+			}
+			Object.assign(interactiveMessage.header, m)
+		}
+		if ('footer' in message && !!(message as any).footer) {
+			interactiveMessage.footer = { text: (message as any).footer }
+		}
+		if ('title' in message && !!(message as any).title) {
+			interactiveMessage.header = {
+				title: (message as any).title,
+				subtitle: (message as any).subtitle,
+				hasMediaAttachment: !!(message as any).media
+			}
+			Object.assign(interactiveMessage.header, m)
+		}
+		const existingCtx: any = ('contextInfo' in message && !!(message as any).contextInfo) ? (message as any).contextInfo : {}
+		const mentionCtx: any = ('mentions' in message && message.mentions?.length) ? { mentionedJid: message.mentions } : {}
+		interactiveMessage.contextInfo = { ...existingCtx, ...mentionCtx, dataSharingContext: { showMmDisclosure: false } }
+		m = { interactiveMessage }
+	}
+
+	if (hasOptionalProperty(message, 'shop') && !!(message as any).shop) {
+		const interactiveMessage: any = {
+			shopStorefrontMessage: WAProto.Message.InteractiveMessage.ShopMessage.fromObject({
+				surface: (message as any).shop,
+				id: (message as any).id
+			})
+		}
+		if ('text' in message) {
+			interactiveMessage.body = { text: (message as any).text }
+		} else if ('caption' in message) {
+			interactiveMessage.body = { text: (message as any).caption }
+			interactiveMessage.header = {
+				title: (message as any).title,
+				subtitle: (message as any).subtitle,
+				hasMediaAttachment: !!(message as any).media
+			}
+			Object.assign(interactiveMessage.header, m)
+		}
+		if ('footer' in message && !!(message as any).footer) {
+			interactiveMessage.footer = { text: (message as any).footer }
+		}
+		if ('title' in message && !!(message as any).title) {
+			interactiveMessage.header = {
+				title: (message as any).title,
+				subtitle: (message as any).subtitle,
+				hasMediaAttachment: !!(message as any).media
+			}
+			Object.assign(interactiveMessage.header, m)
+		}
+		if ('contextInfo' in message && !!(message as any).contextInfo) {
+			interactiveMessage.contextInfo = (message as any).contextInfo
+		}
+		if ('mentions' in message && message.mentions?.length) {
+			interactiveMessage.contextInfo = { mentionedJid: message.mentions }
 		}
 		m = { interactiveMessage }
 	}
 
-	// View-once text (and media) in the V2 envelope: the official client sends
-	// viewOnceMessageV2 — or the voice-note-capable viewOnceMessageV2Extension —
-	// with the viewOnce flag on the inner message itself. The old v1 envelope is
-	// kept for plain `viewOnce`, which predates view-once text.
-	if (
-		(hasOptionalProperty(message, 'viewOnceV2') && !!message.viewOnceV2) ||
-		(hasOptionalProperty(message, 'viewOnceV2Extension') && !!message.viewOnceV2Extension)
-	) {
-		if (m.extendedTextMessage) {
-			m.extendedTextMessage.viewOnce = true
-		} else if (m.imageMessage) {
-			m.imageMessage.viewOnce = true
-		} else if (m.videoMessage) {
-			m.videoMessage.viewOnce = true
-		} else if (m.ptvMessage) {
-			m.ptvMessage.viewOnce = true
-		} else if (m.audioMessage) {
-			m.audioMessage.viewOnce = true
-		}
-
-		if (hasOptionalProperty(message, 'viewOnceV2') && !!message.viewOnceV2) {
-			m = { viewOnceMessageV2: { message: m } }
-		} else {
-			m = { viewOnceMessageV2Extension: { message: m } }
-		}
-	} else if (hasOptionalProperty(message, 'viewOnce') && !!message.viewOnce) {
+	if (hasOptionalProperty(message, 'viewOnce') && !!message.viewOnce) {
 		m = { viewOnceMessage: { message: m } }
-	}
-
-	// The content object that carries contextInfo (mentions, quoted message,
-	// ...). For a view-once envelope the contextInfo lives on the INNER
-	// message - the wrapper (viewOnceMessage / V2 / V2Extension) has no
-	// contextInfo field in the proto, so anything set on it is dropped on
-	// encode and mentions never render.
-	const contextInfoTarget = (): any => {
-		const wrapper = (m as any).viewOnceMessage || (m as any).viewOnceMessageV2 || (m as any).viewOnceMessageV2Extension
-		if (wrapper?.message) {
-			const innerType = Object.keys(wrapper.message)[0] as keyof typeof wrapper.message
-			return wrapper.message[innerType]
-		}
-		const messageType = Object.keys(m)[0]! as keyof typeof m
-		return (m as any)[messageType]
 	}
 
 	if (
 		(hasOptionalProperty(message, 'mentions') && message.mentions?.length) ||
 		(hasOptionalProperty(message, 'mentionAll') && message.mentionAll)
 	) {
-		const key = contextInfoTarget()
+		const messageType = Object.keys(m)[0]! as Extract<keyof proto.IMessage, MessageWithContextInfo>
+		const key = m[messageType]
 		if (key && 'contextInfo' in key) {
 			key.contextInfo = key.contextInfo || {}
 			if (message.mentions?.length) {
@@ -956,7 +851,8 @@ export const generateWAMessageContent = async (
 	}
 
 	if (hasOptionalProperty(message, 'contextInfo') && !!message.contextInfo) {
-		const key = contextInfoTarget()
+		const messageType = Object.keys(m)[0]! as Extract<keyof proto.IMessage, MessageWithContextInfo>
+		const key = m[messageType]
 		if ('contextInfo' in key! && !!key.contextInfo) {
 			key.contextInfo = { ...key.contextInfo, ...message.contextInfo }
 		} else if (key!) {
@@ -989,8 +885,6 @@ export const generateWAMessageFromContent = (
 	message: WAMessageContent,
 	options: MessageGenerationOptionsFromContent
 ) => {
-	// set timestamp to now
-	// if not specified
 	if (!options.timestamp) {
 		options.timestamp = new Date()
 	}
@@ -1002,12 +896,11 @@ export const generateWAMessageFromContent = (
 
 	if (quoted && !isJidNewsletter(jid)) {
 		const participant = quoted.key.fromMe
-			? userJid // TODO: Add support for LIDs
+			? userJid
 			: quoted.participant || quoted.key.participant || quoted.key.remoteJid
 
 		let quotedMsg = normalizeMessageContent(quoted.message)!
 		const msgType = getContentType(quotedMsg)!
-		// strip any redundant properties
 		quotedMsg = proto.Message.create({ [msgType]: quotedMsg[msgType] })
 
 		const quotedContent = quotedMsg[msgType]
@@ -1021,33 +914,26 @@ export const generateWAMessageFromContent = (
 		contextInfo.stanzaId = quoted.key.id
 		contextInfo.quotedMessage = quotedMsg
 
-		// if a participant is quoted, then it must be a group
-		// hence, remoteJid of group must also be entered
 		if (jid !== quoted.key.remoteJid) {
 			contextInfo.remoteJid = quoted.key.remoteJid
 		}
 
 		if (contextInfo && innerMessage[key]) {
-			/* @ts-ignore */
+			// @ts-ignore
 			innerMessage[key].contextInfo = contextInfo
 		}
 	}
 
 	if (
-		// if we want to send a disappearing message
 		!!options?.ephemeralExpiration &&
-		// and it's not a protocol message -- delete, toggle disappear message
 		key !== 'protocolMessage' &&
-		// already not converted to disappearing message
 		key !== 'ephemeralMessage' &&
-		// newsletters don't support ephemeral messages
 		!isJidNewsletter(jid)
 	) {
-		/* @ts-ignore */
+		// @ts-ignore
 		innerMessage[key].contextInfo = {
 			...((innerMessage[key] as any).contextInfo || {}),
 			expiration: options.ephemeralExpiration || WA_DEFAULT_EPHEMERAL
-			//ephemeralSettingTimestamp: options.ephemeralOptions.eph_setting_ts?.toString()
 		}
 	}
 
@@ -1062,20 +948,17 @@ export const generateWAMessageFromContent = (
 		message: message,
 		messageTimestamp: timestamp,
 		messageStubParameters: [],
-		participant: isJidGroup(jid) || isJidStatusBroadcast(jid) ? userJid : undefined, // TODO: Add support for LIDs
+		participant: isJidGroup(jid) || isJidStatusBroadcast(jid) ? userJid : undefined,
 		status: WAMessageStatus.PENDING
 	}
 	return WAProto.WebMessageInfo.fromObject(messageJSON) as WAMessage
 }
 
 export const generateWAMessage = async (jid: string, content: AnyMessageContent, options: MessageGenerationOptions) => {
-	// ensure msg ID is with every log
 	options.logger = options?.logger?.child({ msgId: options.messageId })
-	// Pass jid in the options to generateWAMessageContent
 	return generateWAMessageFromContent(jid, await generateWAMessageContent(content, { ...options, jid }), options)
 }
 
-/** Get the key to access the true type of content */
 export const getContentType = (content: proto.IMessage | undefined) => {
 	if (content) {
 		const keys = Object.keys(content)
@@ -1084,18 +967,59 @@ export const getContentType = (content: proto.IMessage | undefined) => {
 	}
 }
 
-/**
- * Normalizes ephemeral, view once messages to regular message content
- * Eg. image messages in ephemeral messages, in view once messages etc.
- * @param content
- * @returns
- */
+export const FUTURE_PROOF_MESSAGE_KEYS = [
+	'acp2SettingMessage',
+	'associatedChildMessage',
+	'audioStickerMessage',
+	'botForwardedMessage',
+	'botGroupParticipantMessage',
+	'botInvokeMessage',
+	'botPlatformRegistrationSuccessMessage',
+	'botTaskMessage',
+	'documentWithCaptionMessage',
+	'editedMessage',
+	'ephemeralMessage',
+	'eventCoverImage',
+	'groupMentionedMessage',
+	'groupStatusMentionMessage',
+	'groupStatusMessage',
+	'groupStatusMessageV2',
+	'limitSharingMessage',
+	'lottieStickerMessage',
+	'newsletterAdminProfileMessage',
+	'newsletterAdminProfileMessageV2',
+	'newsletterAdminProfileStatusMessage',
+	'newsletterScheduledMessage',
+	'pollCreationMessageV4',
+	'pollCreationOptionImageMessage',
+	'questionMessage',
+	'questionReplyMessage',
+	'spoilerMessage',
+	'statusAddYours',
+	'statusMentionMessage',
+	'viewOnceMessage',
+	'viewOnceMessageV2',
+	'viewOnceMessageV2Extension'
+] as const
+
+const getFutureProofMessage = (message: WAMessageContent | null | undefined) => {
+	if (!message) {
+		return undefined
+	}
+	for (const key of FUTURE_PROOF_MESSAGE_KEYS) {
+		const wrapper = (message as any)[key]
+		if (wrapper) {
+			return wrapper as { message?: WAMessageContent }
+		}
+	}
+	return undefined
+}
+
 export const normalizeMessageContent = (content: WAMessageContent | null | undefined): WAMessageContent | undefined => {
 	if (!content) {
 		return undefined
 	}
 
-	// set max iterations to prevent an infinite loop
 	for (let i = 0; i < 5; i++) {
 		const inner = getFutureProofMessage(content)
 		if (!inner) {
@@ -1105,115 +1029,17 @@ export const normalizeMessageContent = (content: WAMessageContent | null | undef
 		content = inner.message
 	}
 
-	return content!
-
-	function getFutureProofMessage(message: typeof content) {
-		return (
-			message?.ephemeralMessage ||
-			message?.viewOnceMessage ||
-			message?.documentWithCaptionMessage ||
-			message?.viewOnceMessageV2 ||
-			message?.viewOnceMessageV2Extension ||
-			message?.editedMessage ||
-			message?.associatedChildMessage ||
-			message?.groupStatusMessage ||
-			message?.groupStatusMessageV2
-		)
-	}
+	return content
 }
 
-/**
- * Whether the outgoing content is view once media (image, video, round video or audio).
- * WA Web tags these sends with a `<meta view_once="true"/>` stanza node.
- * Looks through a disappearing message wrapper. View once wrappers around
- * anything else (e.g. buttons wrapped so they render) don't count.
- */
 export const isViewOnceMessage = (content: WAMessageContent | null | undefined) => {
 	const inner = content?.ephemeralMessage?.message ?? content
+
 	const wrapped = (inner?.viewOnceMessage || inner?.viewOnceMessageV2 || inner?.viewOnceMessageV2Extension)?.message
+
 	return !!(wrapped?.imageMessage || wrapped?.videoMessage || wrapped?.ptvMessage || wrapped?.audioMessage)
 }
 
-
-/**
- * Media kinds a view once message can carry. `ptv` is a round video; it
- * decrypts with the video keys, like `video`.
- */
-export type ViewOnceMediaType = 'image' | 'video' | 'audio' | 'document' | 'ptv'
-
-export type ExtractedViewOnceMedia = {
-	/** the inner media message (imageMessage / videoMessage / ...) */
-	media: DownloadableMessage & Record<string, any>
-	/** media kind, for the download path */
-	mediaType: ViewOnceMediaType
-	/** true when the content arrived inside a view once wrapper, or the inner media itself carries the viewOnce flag */
-	isViewOnce: boolean
-}
-
-const VIEW_ONCE_MEDIA: Record<string, ViewOnceMediaType> = {
-	imageMessage: 'image',
-	videoMessage: 'video',
-	audioMessage: 'audio',
-	documentMessage: 'document',
-	ptvMessage: 'ptv'
-}
-
-/**
- * Unwrap a message down to view once media, if it carries any.
- *
- * Peels disappearing-message wrappers and view once wrappers (V1, V2 and
- * V2Extension, nested up to 5 deep) plus documentWithCaptionMessage, then
- * returns the inner media message. Unlike `isViewOnceMessage` — which only
- * looks one disappearing layer deep and only counts image/video/round-video/
- * audio, because it drives the `<meta view_once>` tag on sends — this also
- * counts document view once, and a bare media message carrying the `viewOnce`
- * flag itself (e.g. a copy restored from a store, where the wrapper was
- * already stripped).
- *
- * Returns undefined when the content holds no media at all.
- */
-export const extractViewOnceMedia = (content: WAMessageContent | null | undefined): ExtractedViewOnceMedia | undefined => {
-	if (!content) {
-		return undefined
-	}
-
-	// did the content arrive inside a view once wrapper at any depth?
-	const seenWrapper = (node: WAMessageContent | null | undefined, depth = 0): boolean => {
-		if (!node || depth > 5) {
-			return false
-		}
-
-		if (node.viewOnceMessage?.message || node.viewOnceMessageV2?.message || node.viewOnceMessageV2Extension?.message) {
-			return true
-		}
-
-		return seenWrapper(node.ephemeralMessage?.message, depth + 1)
-	}
-
-	const wrapped = seenWrapper(content)
-	const inner = normalizeMessageContent(content)
-	if (!inner) {
-		return undefined
-	}
-
-	const innerType = getContentType(inner)
-	if (!innerType) {
-		return undefined
-	}
-
-	const mediaType = VIEW_ONCE_MEDIA[innerType]
-	if (!mediaType) {
-		return undefined
-	}
-
-	const media = inner[innerType] as ExtractedViewOnceMedia['media']
-	const isViewOnce = wrapped || media?.viewOnce === true
-	return { media, mediaType, isViewOnce }
-}
-/**
- * Extract the true message content from a message
- * Eg. extracts the inner message from a disappearing message/view once message
- */
 export const extractMessageContent = (content: WAMessageContent | undefined | null): WAMessageContent | undefined => {
 	const extractFromTemplateMessage = (
 		msg: proto.Message.TemplateMessage.IHydratedFourRowTemplate | proto.Message.IButtonsMessage
@@ -1255,9 +1081,6 @@ export const extractMessageContent = (content: WAMessageContent | undefined | nu
 	return content
 }
 
-/**
- * Returns the device predicted by message ID
- */
 export const getDevice = (id: string) =>
 	/^3A.{18}$/.test(id)
 		? 'ios'
@@ -1269,7 +1092,6 @@ export const getDevice = (id: string) =>
 					? 'desktop'
 					: 'unknown'
 
-/** Upserts a receipt in the message */
 export const updateMessageWithReceipt = (msg: Pick<WAMessage, 'userReceipt'>, receipt: MessageUserReceipt) => {
 	msg.userReceipt = msg.userReceipt || []
 	const recp = msg.userReceipt.find(m => m.userJid === receipt.userJid)
@@ -1280,7 +1102,6 @@ export const updateMessageWithReceipt = (msg: Pick<WAMessage, 'userReceipt'>, re
 	}
 }
 
-/** Update the message with a new reaction */
 export const updateMessageWithReaction = (msg: Pick<WAMessage, 'reactions'>, reaction: proto.IReaction) => {
 	const authorID = getKeyAuthor(reaction.key)
 
@@ -1290,7 +1111,6 @@ export const updateMessageWithReaction = (msg: Pick<WAMessage, 'reactions'>, rea
 	msg.reactions = reactions
 }
 
-/** Update the message with a new poll update */
 export const updateMessageWithPollUpdate = (msg: Pick<WAMessage, 'pollUpdates'>, update: proto.IPollUpdate) => {
 	const authorID = getKeyAuthor(update.pollUpdateMessageKey)
 
@@ -1302,7 +1122,6 @@ export const updateMessageWithPollUpdate = (msg: Pick<WAMessage, 'pollUpdates'>,
 	msg.pollUpdates = reactions
 }
 
-/** Update the message with a new event response */
 export const updateMessageWithEventResponse = (
 	msg: Pick<WAMessage, 'eventResponses'>,
 	update: proto.IEventResponse
@@ -1320,12 +1139,6 @@ type VoteAggregation = {
 	voters: string[]
 }
 
-/**
- * Aggregates all poll updates in a poll.
- * @param msg the poll creation message
- * @param meId your jid
- * @returns A list of options & their voters
- */
 export function getAggregateVotesInPollMessage(
 	{ message, pollUpdates }: Pick<WAMessage, 'pollUpdates' | 'message'>,
 	meId?: string
@@ -1376,12 +1189,6 @@ type ResponseAggregation = {
 	responders: string[]
 }
 
-/**
- * Aggregates all event responses in an event message.
- * @param msg the event creation message
- * @param meId your jid
- * @returns A list of response types & their responders
- */
 export function getAggregateResponsesInEventMessage(
 	{ eventResponses }: Pick<WAMessage, 'eventResponses'>,
 	meId?: string
@@ -1406,7 +1213,6 @@ export function getAggregateResponsesInEventMessage(
 	return Object.values(responseMap)
 }
 
-/** Given a list of message keys, aggregates them by chat & sender. Useful for sending read receipts in bulk */
 export const aggregateMessageKeysNotFromMe = (keys: WAMessageKey[]) => {
 	const keyMap: { [id: string]: { jid: string; participant: string | undefined; messageIds: string[] } } = {}
 	for (const { remoteJid, id, participant, fromMe } of keys) {
@@ -1434,58 +1240,6 @@ type DownloadMediaMessageContext = {
 
 const REUPLOAD_REQUIRED_STATUS = [410, 404]
 
-/**
- * When a media link's signature expires, in ms: its `oe` query parameter, in hex unix seconds.
- * Undefined unless the query carries exactly one `oe` and it is plain hex.
- */
-const mediaLinkExpiry = (link: string) => {
-	let values: string[]
-	try {
-		// a directPath has no host; the base only makes it parseable
-		values = new URL(link, 'https://mmg.whatsapp.net').searchParams.getAll('oe')
-	} catch {
-		return undefined
-	}
-
-	const [oe] = values
-	if (values.length !== 1 || !oe || !/^[0-9a-f]+$/i.test(oe)) {
-		return undefined
-	}
-
-	const expiry = parseInt(oe, 16) * 1000
-	return Number.isSafeInteger(expiry) ? expiry : undefined
-}
-
-/**
- * Whether a 403 is worth a reupload: the link that failed carries an `oe` that has passed.
- * A conservative heuristic, not a documented contract: in a sample of 84 history-sync
- * downloads the media CDN answered 403 for all 34 links whose `oe` had passed and for none
- * of the 50 whose `oe` had not. It reads the local clock, so a clock that is off moves the line.
- * The link is the url getHttpStream reports on its error, or else the one
- * downloadContentFromMessage requests: the directPath when there is one, else the url.
- */
-const isExpiredLinkError = (error: unknown, message: WAMessage) => {
-	let link: unknown = (error as { data?: { url?: unknown } } | undefined)?.data?.url
-	if (typeof link !== 'string' && !(link instanceof URL)) {
-		const content = extractMessageContent(message.message)
-		const contentType = content ? getContentType(content) : undefined
-		const media = (contentType && content?.[contentType]) as
-			| { url?: string | null; directPath?: string | null }
-			| undefined
-		link = media?.directPath || media?.url
-	}
-
-	if (!link) {
-		return false
-	}
-
-	const expiry = mediaLinkExpiry(link.toString())
-	return expiry !== undefined && expiry <= Date.now()
-}
-
-/**
- * Downloads the given message. Throws an error if it's not a media message
- */
 export const downloadMediaMessage = async <Type extends 'buffer' | 'stream'>(
 	message: WAMessage,
 	type: Type,
@@ -1493,14 +1247,12 @@ export const downloadMediaMessage = async <Type extends 'buffer' | 'stream'>(
 	ctx?: DownloadMediaMessageContext
 ) => {
 	const result = await downloadMsg().catch(async error => {
-		// the media download throws a Boom, which carries the HTTP status on output.statusCode, not on status
-		const status = error?.output?.statusCode ?? error?.status
-		const expired =
-			typeof status === 'number' &&
-			(REUPLOAD_REQUIRED_STATUS.includes(status) || (status === 403 && isExpiredLinkError(error, message)))
-		if (ctx && expired) {
+		if (
+			ctx &&
+			typeof error?.status === 'number' &&
+			REUPLOAD_REQUIRED_STATUS.includes(error.status as number)
+		) {
 			ctx.logger.info({ key: message.key }, 'sending reupload media request...')
-			// request reupload
 			message = await ctx.reuploadRequest(message)
 			const result = await downloadMsg()
 			return result
@@ -1550,55 +1302,6 @@ export const downloadMediaMessage = async <Type extends 'buffer' | 'stream'>(
 	}
 }
 
-
-/**
- * Download a view once photo/video/voice note/document/round video.
- *
- * This is the one-call path bots need for view once recovery: it unwraps the
- * message, checks it really is view once media, and downloads it. It closes
- * two gaps over `downloadMediaMessage` alone:
- *
- * - a view once that arrived with a media key but no URL/directPath (the
- *   sender's device has not served the file yet) is re-requested first via
- *   `ctx.reuploadRequest` — `downloadMediaMessage` throws before it can
- *   reupload when there is no URL at all, so without this the media is
- *   unrecoverable even though the sender could still serve it.
- * - the view once check itself: `isViewOnceMessage` is the send-path check
- *   (one disappearing layer, no documents), so recovery uses the wider
- *   `extractViewOnceMedia` instead.
- *
- * Throws a Boom (400) when the message is not view once media, or when it
- * has no download URL and no `reuploadRequest` was supplied to ask the
- * sender's device to re-serve it. Expired links are still handled by
- * `downloadMediaMessage` itself, which reuploads and retries.
- */
-export const downloadViewOnceMessage = async <Type extends 'buffer' | 'stream'>(
-	message: WAMessage,
-	type: Type,
-	options: MediaDownloadOptions,
-	ctx?: DownloadMediaMessageContext
-) => {
-	const extracted = extractViewOnceMedia(message.message)
-	if (!extracted?.isViewOnce) {
-		throw new Boom('message is not a view once media message', { statusCode: 400, data: message })
-	}
-
-	const { media } = extracted
-	if (!media.url && !media.directPath) {
-		if (!media.mediaKey || !ctx?.reuploadRequest) {
-			throw new Boom(
-				'view once media has no download URL; pass reuploadRequest (sock.updateMediaMessage) to ask the sender to re-serve it',
-				{ statusCode: 400, data: message }
-			)
-		}
-
-		ctx.logger.info({ key: message.key }, 'view once media has no URL, requesting re-upload...')
-		message = await ctx.reuploadRequest(message)
-	}
-
-	return downloadMediaMessage(message, type, options, ctx)
-}
-/** Checks whether the given message is a media message; if it is returns the inner content */
 export const assertMediaContent = (content: proto.IMessage | null | undefined) => {
 	content = extractMessageContent(content)
 	const mediaContent =
@@ -1612,4 +1315,181 @@ export const assertMediaContent = (content: proto.IMessage | null | undefined) =
 	}
 
 	return mediaContent
+}
+
+export type RichHtmlTab = {
+	id?: string
+	tab_header?: string
+	title?: string
+	html?: string
+	payload?: string
+	url?: string
+	trustedSources?: string[]
+}
+
+export type RichHtmlContent = {
+	html?: string
+	title?: string
+	tabHeader?: string
+	trustedSources?: string[]
+	tabs?: RichHtmlTab[]
+	url?: string
+	rich?: boolean
+	richHtml?: boolean
+	responseId?: string
+	contextInfo?: any
+	messageContextInfo?: any
+	botRenderingConfigMetadata?: any
+}
+
+const normalizeTrustedSources = (value: unknown): string[] => {
+	if (!Array.isArray(value)) {
+		return []
+	}
+	return value.filter((source): source is string => typeof source === 'string' && !!source.trim()).map(source => source.trim())
+}
+
+const buildRichHtmlSection = (html: string, trustedSources: unknown) => ({
+	__typename: 'GenAIUnifiedResponseSection',
+	view_model: {
+		__typename: 'GenAISingleLayoutViewModel',
+		primitive: {
+			__typename: 'FOAHtmlPrimitiveDemoDONOTUSE',
+			trusted_sources: normalizeTrustedSources(trustedSources),
+			payload: String(html).trim()
+		}
+	}
+})
+
+const buildRichHtmlTabSection = (html: string, trustedSources: unknown, url?: string) => ({
+	__typename: 'GenAIUnifiedResponseSection',
+	view_model: {
+		__typename: 'GenAISingleLayoutViewModel',
+		primitive: {
+			__typename: 'GenAIaeacdsnwHtmlPrimitive',
+			payload: String(html).trim(),
+			url: url || '',
+			trusted_sources: normalizeTrustedSources(trustedSources)
+		}
+	}
+})
+
+const buildRichHtmlScreen = (
+	html: string,
+	tabs: RichHtmlTab[] | undefined,
+	title: string,
+	tabHeader: string | undefined,
+	trustedSources: unknown,
+	url: string | undefined
+) => {
+	const validTabs = (Array.isArray(tabs) ? tabs : []).filter(tab => String(tab?.html ?? tab?.payload ?? '').trim())
+	const tabItems = validTabs.length ? validTabs : [{ id: 'tab_0', tab_header: tabHeader, html }]
+	const embeddedTabs = tabItems.map((tab, index) => {
+		const tabHtml = String(tab?.html ?? tab?.payload ?? html ?? '').trim()
+		return {
+			id: tab?.id || `tab_${index}`,
+			tab_header: tab?.tab_header || tab?.title || `HTML ${index + 1}`,
+			sections: [buildRichHtmlTabSection(tabHtml, tab?.trustedSources || trustedSources, tab?.url || url)],
+			step_entries: []
+		}
+	}).filter(tab => tab.sections[0]!.view_model.primitive.payload)
+	return {
+		title,
+		embeddedScreen: {
+			title,
+			content: [{
+				__typename: 'FOAIDNixelButtonSheets',
+				tabs: embeddedTabs
+			}]
+		}
+	}
+}
+
+export const BOT_HTML_RENDERING_CONFIG = {
+	bloksVersioningId: '0903aa5f7f47de66789d5f4c86d3bd6e05e4bc3ff85e454a9f907d5ed7fef97c',
+	pixelDensity: 2.75
+}
+
+export const generateBotHtmlResponse = (content: string | RichHtmlContent, options: Record<string, any> = {}) => {
+	const input: Record<string, any> = typeof content === 'object' && content !== null && !Array.isArray(content)
+		? { ...options, ...content }
+		: { ...options, html: content }
+	const htmlPayload = typeof input.html === 'string' ? input.html.trim() : ''
+	const hasTabs = Array.isArray(input.tabs) && input.tabs.some(tab => String(tab?.html ?? tab?.payload ?? '').trim())
+	if (!htmlPayload && !hasTabs) {
+		throw new Boom('bot HTML responses require non-empty HTML content', { statusCode: 400 })
+	}
+	const responseId = input.responseId || randomUUID()
+	const title = String(input.title || 'Preview')
+	const rich = hasTabs || input.rich === true || input.richHtml === true
+	let payload: Record<string, any>
+	let submessages: any[] = []
+	if (rich) {
+		const { embeddedScreen } = buildRichHtmlScreen(htmlPayload, input.tabs, title, input.tabHeader, input.trustedSources, input.url)
+		payload = {
+			__typename: 'GenAIUnifiedResponse',
+			response_id: responseId,
+			sections: [{
+				__typename: 'GenAIUnifiedResponseSection',
+				view_model: {
+					__typename: 'GenAISingleLayoutViewModel',
+					primitive: {
+						__typename: 'GenAIMarkdownTextUXPrimitive',
+						text: `> ${title}`
+					}
+				}
+			}],
+			embedded_screens: [embeddedScreen]
+		}
+		submessages = [{ messageType: 1, messageText: `> ${title}` }]
+	} else {
+		payload = {
+			__typename: 'GenAIUnifiedResponse',
+			response_id: responseId,
+			sections: [buildRichHtmlSection(htmlPayload, input.trustedSources)]
+		}
+	}
+	const existingBotMetadata = input.messageContextInfo?.botMetadata || {}
+	return {
+		messageContextInfo: {
+			...input.messageContextInfo,
+			botMetadata: {
+				pluginMetadata: {},
+				...existingBotMetadata,
+				botRenderingConfigMetadata: input.botRenderingConfigMetadata || existingBotMetadata.botRenderingConfigMetadata || BOT_HTML_RENDERING_CONFIG
+			}
+		},
+		botForwardedMessage: {
+			message: {
+				richResponseMessage: {
+					submessages,
+					messageType: 1,
+					unifiedResponse: {
+						data: Buffer.from(JSON.stringify(payload)).toString('base64')
+					}
+				}
+			}
+		}
+	}
+}
+
+export const applyBotForwardedWrapper = (message: any) => {
+	if (message?.deviceSentMessage?.message) {
+		message.deviceSentMessage.message = applyBotForwardedWrapper(message.deviceSentMessage.message)
+		return message
+	}
+	const rich = message?.botForwardedMessage?.message?.richResponseMessage || message?.richResponseMessage
+	if (!rich) {
+		return message
+	}
+	rich.contextInfo = {
+		...rich.contextInfo,
+		isForwarded: true,
+		forwardOrigin: 4
+	}
+	return message.botForwardedMessage ? message : {
+		botForwardedMessage: {
+			message
+		}
+	}
 }

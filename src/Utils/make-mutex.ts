@@ -30,7 +30,6 @@ export const makeKeyedMutex = () => {
 				return await entry.mutex.runExclusive(task)
 			} finally {
 				entry.refCount--
-				// only delete it if this is still the current entry
 				if (entry.refCount === 0 && map.get(key) === entry) {
 					map.delete(key)
 				}

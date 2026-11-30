@@ -14,7 +14,6 @@ import {
 	isJidStatusBroadcast,
 	isLidUser,
 	isPnUser
-	//	transferDevice
 } from '../WABinary'
 import { unpadRandomMax16 } from './generics'
 import type { ILogger } from './logger'
@@ -35,7 +34,6 @@ const storeMappingFromEnvelope = async (
 	decryptionJid: string,
 	logger: ILogger
 ): Promise<void> => {
-	// TODO: Handle hosted IDs
 	const { senderAlt } = extractAddressingContext(stanza)
 
 	if (senderAlt && isLidUser(senderAlt) && isPnUser(sender) && decryptionJid === sender) {
@@ -53,14 +51,12 @@ export const NO_MESSAGE_FOUND_ERROR_TEXT = 'Message absent from node'
 export const MISSING_KEYS_ERROR_TEXT = 'Key used already or never filled'
 export const ACCOUNT_RESTRICTED_TEXT = 'Your account has been restricted'
 
-// Retry configuration for failed decryption
 export const DECRYPTION_RETRY_CONFIG = {
 	maxRetries: 3,
 	baseDelayMs: 100,
 	sessionRecordErrors: ['No session record', 'SessionError: No session record']
 }
 
-/** NACK reason codes we send to the server (client → server) */
 export const NACK_REASONS = {
 	SenderReachoutTimelocked: 463,
 	ParsingError: 487,
@@ -78,19 +74,8 @@ export const NACK_REASONS = {
 	DBOperationFailed: 552
 }
 
-/**
- * Server-side error codes returned in ack stanzas (server → client) that we
- * currently have dedicated handlers for. Extend as more handlers are added.
- * Distinct from the client-side NackReason enum (WAWebCreateNackFromStanza).
- */
 export const SERVER_ERROR_CODES = {
-	/**
-	 * 1:1 message missing privacy token (tctoken). Usually means the account is
-	 * restricted: WhatsApp blocks starting new chats but preserves existing ones,
-	 * since established chats already carry a tctoken.
-	 */
-	MessageAccountRestriction: '463',
-	/** Stanza validation failure (SMAX_INVALID) — likely stale device session */
+	MissingTcToken: '463',
 	SmaxInvalid: '479'
 } as const
 
@@ -111,20 +96,12 @@ export const extractAddressingContext = (stanza: BinaryNode) => {
 	const addressingMode = stanza.attrs.addressing_mode || (sender?.endsWith('lid') ? 'lid' : 'pn')
 
 	if (addressingMode === 'lid') {
-		// Message is LID-addressed: sender is LID, extract corresponding PN
-		// without device data
 		senderAlt = stanza.attrs.participant_pn || stanza.attrs.sender_pn || stanza.attrs.peer_recipient_pn
 		recipientAlt = stanza.attrs.recipient_pn
-		// with device data
-		//if (sender && senderAlt) senderAlt = transferDevice(sender, senderAlt)
 	} else {
-		// Message is PN-addressed: sender is PN, extract corresponding LID
-		// without device data
 		senderAlt = stanza.attrs.participant_lid || stanza.attrs.sender_lid || stanza.attrs.peer_recipient_lid
 		recipientAlt = stanza.attrs.recipient_lid
 
-		//with device data
-		//if (sender && senderAlt) senderAlt = transferDevice(sender, senderAlt)
 	}
 
 	return {
@@ -134,10 +111,6 @@ export const extractAddressingContext = (stanza: BinaryNode) => {
 	}
 }
 
-/**
- * Decode the received node as a message.
- * @note this will only parse the message, not decrypt it
- */
 export function decodeMessageNode(stanza: BinaryNode, meId: string, meLid: string) {
 	let msgType: MessageType
 	let chatId: string
@@ -284,7 +257,7 @@ export const decryptMessageNode = (
 					}
 
 					if (tag === 'unavailable' && attrs.type === 'view_once') {
-						fullMessage.key.isViewOnce = true // TODO: remove from here and add a STUB TYPE
+						fullMessage.key.isViewOnce = true
 					}
 
 					if (attrs.count && tag === 'enc') {
@@ -306,7 +279,6 @@ export const decryptMessageNode = (
 					const decryptionJid = await getDecryptionJid(author, repository)
 
 					if (tag !== 'plaintext') {
-						// TODO: Handle hosted devices
 						await storeMappingFromEnvelope(stanza, author, repository, decryptionJid, logger)
 					}
 
@@ -341,7 +313,6 @@ export const decryptMessageNode = (
 						)
 						msg = msg.deviceSentMessage?.message || msg
 						if (msg.senderKeyDistributionMessage) {
-							//eslint-disable-next-line max-depth
 							try {
 								await repository.processSenderKeyDistributionMessage({
 									authorJid: author,
@@ -375,7 +346,6 @@ export const decryptMessageNode = (
 				}
 			}
 
-			// if nothing was found to decrypt
 			if (!decryptables && !fullMessage.key?.isViewOnce) {
 				fullMessage.messageStubType = proto.WebMessageInfo.StubType.CIPHERTEXT
 				fullMessage.messageStubParameters = [NO_MESSAGE_FOUND_ERROR_TEXT]
@@ -384,9 +354,6 @@ export const decryptMessageNode = (
 	}
 }
 
-/**
- * Utility function to check if an error is related to missing session record
- */
 function isSessionRecordError(error: any): boolean {
 	const errorMessage = error?.message || error?.toString() || ''
 	return DECRYPTION_RETRY_CONFIG.sessionRecordErrors.some(errorPattern => errorMessage.includes(errorPattern))

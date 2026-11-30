@@ -35,10 +35,6 @@ const isSeparatorRow = (line: string) => {
 	return cells.length > 0 && cells.every(cell => /^:?-{3,}:?$/.test(cell))
 }
 
-/**
- * Converts Markdown pipe tables and surrounding prose into WhatsApp native
- * AI rich-response submessages. Multiple tables in one response are supported.
- */
 export const parseMarkdownTables = (
 	markdown: string,
 	options: MarkdownTableOptions = {}
@@ -96,7 +92,6 @@ export const parseMarkdownTables = (
 	return submessages
 }
 
-/** Build the native rich-response payload used by WhatsApp's table renderer. */
 export const markdownToAIRichResponse = (
 	markdown: string,
 	options: MarkdownTableOptions = {}

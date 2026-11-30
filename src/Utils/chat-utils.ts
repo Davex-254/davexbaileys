@@ -1,5 +1,5 @@
 import { Boom } from '@hapi/boom'
-import { expandAppStateKeys } from 'whatsapp-rust-bridge'
+import { expandAppStateKeys } from './app-state-keys.js'
 import { proto } from '../../WAProto/index.js'
 import type {
 	BaileysEventEmitter,
@@ -85,17 +85,12 @@ export const makeLtHashGenerator = ({ indexValueMap, hash }: Pick<LTHashState, '
 			const prevOp = indexValueMap[indexMacBase64]
 			if (operation === proto.SyncdMutation.SyncdOperation.REMOVE) {
 				if (!prevOp) {
-					// WA Web does not throw here — it logs a warning and skips the subtract.
-					// The missing REMOVE will cause an LTHash mismatch, which is handled
-					// by the MAC validation layer (snapshot recovery or retry).
 					return
 				}
 
-				// remove from index value mac, since this mutation is erased
 				delete indexValueMap[indexMacBase64]
 			} else {
 				addBuffs.push(valueMac)
-				// add this index into the history map
 				indexValueMap[indexMacBase64] = { valueMac }
 			}
 
@@ -142,20 +137,10 @@ export const ensureLTHashStateVersion = (state: LTHashState): LTHashState => {
 
 export const MAX_SYNC_ATTEMPTS = 2
 
-/**
- * Check if an error is a missing app state sync key.
- * WA Web treats these as "Blocked" (waits for key arrival), not fatal.
- * In Baileys we retry with a snapshot which may use a different key.
- */
 export const isMissingKeyError = (error: any): boolean => {
 	return error?.data?.isMissingKey === true
 }
 
-/**
- * Determines if an app state sync error is unrecoverable.
- * TypeError indicates a WASM crash; otherwise we give up after MAX_SYNC_ATTEMPTS.
- * Missing keys are NOT checked here — they are handled separately as "Blocked".
- */
 export const isAppStateSyncIrrecoverable = (error: any, attempts: number): boolean => {
 	return attempts >= MAX_SYNC_ATTEMPTS || error?.name === 'TypeError'
 }
@@ -190,7 +175,6 @@ export const encodeSyncdPatch = async (
 	const valueMac = generateMac(operation, encValue, encKeyId, keyValue.valueMacKey)
 	const indexMac = hmacSign(indexBuffer, keyValue.indexKey)
 
-	// update LT hash
 	const generator = makeLtHashGenerator(state)
 	generator.mix({ indexMac, valueMac, operation })
 	Object.assign(state, generator.finish())
@@ -235,12 +219,7 @@ export const decodeSyncdMutations = async (
 	const ltGenerator = makeLtHashGenerator(initialState)
 	const derivedKeyCache = new Map<string, ReturnType<typeof mutationKeys>>()
 
-	// indexKey used to HMAC sign record.index.blob
-	// valueEncryptionKey used to AES-256-CBC encrypt record.value.blob[0:-32]
-	// the remaining record.value.blob[0:-32] is the mac, it the HMAC sign of key.keyId + decoded proto data + length of bytes in keyId
 	for (const msgMutation of msgMutations) {
-		// if it's a syncdmutation, get the operation property
-		// otherwise, if it's only a record -- it'll be a SET mutation
 		const operation = 'operation' in msgMutation ? msgMutation.operation : proto.SyncdMutation.SyncdOperation.SET
 		const record =
 			'record' in msgMutation && !!msgMutation.record ? msgMutation.record : (msgMutation as proto.ISyncdRecord)
@@ -249,9 +228,6 @@ export const decodeSyncdMutations = async (
 		try {
 			key = await getKey(record.keyId!.id!)
 		} catch (err) {
-			// Missing-key errors must propagate so the orchestrator can park the
-			// collection (Blocked) and retry when APP_STATE_SYNC_KEY_SHARE arrives.
-			// Other errors → individual record corruption, skip and keep going.
 			if (isMissingKeyError(err)) throw err
 			continue
 		}
@@ -262,7 +238,6 @@ export const decodeSyncdMutations = async (
 		if (validateMacs) {
 			const contentHmac = generateMac(operation!, encContent, record.keyId!.id!, key.valueMacKey)
 			if (Buffer.compare(contentHmac, ogValueMac) !== 0) {
-				// HMAC verification failed — skip this record
 				continue
 			}
 		}
@@ -271,7 +246,6 @@ export const decodeSyncdMutations = async (
 		try {
 			result = aesDecrypt(encContent, key.valueEncryptionKey)
 		} catch {
-			// decrypt failed — skip this record instead of aborting
 			continue
 		}
 
@@ -387,7 +361,7 @@ export const extractSyncdPatches = async (result: BinaryNode, options: RequestIn
 						content = Buffer.from(Object.values(content))
 					}
 
-					const syncd = proto.SyncdPatch.decode(content)
+					const syncd = proto.SyncdPatch.decode(content as Uint8Array)
 					if (!syncd.version) {
 						syncd.version = { version: +collectionNode.attrs.version! + 1 }
 					}
@@ -458,15 +432,7 @@ export const decodeSyncdSnapshot = async (
 		const result = mutationKeys(keyEnc.keyData!)
 		const computedSnapshotMac = generateSnapshotMac(newState.hash, newState.version, name, result.snapshotMacKey)
 		if (Buffer.compare(snapshot.mac!, computedSnapshotMac) !== 0) {
-			// LTHash verification may fail when decodeSyncdMutations skipped undecryptable
-			// records (poisoned server-side snapshot); the aggregate client hash diverges
-			// from the server-computed mac. Fall through with a warning so the session stays
-			// alive with partial state, symmetric to how decodePatches handles its own
-			// LTHash mismatch a few lines below.
-			logger?.warn(
-				{ name, version: newState.version },
-				'LTHash verification failed on snapshot, continuing with partial state'
-			)
+			logger?.warn({ name, version: newState.version }, 'LTHash verification failed on snapshot, continuing with partial state')
 		}
 	}
 
@@ -546,7 +512,6 @@ export const decodePatches = async (
 			}
 		}
 
-		// clear memory used up by the mutations
 		syncd.mutations = []
 	}
 
@@ -651,8 +616,6 @@ export const chatModificationToAppPatch = (mod: ChatModification, jid: string) =
 					messageRange: getMessageRange(mod.lastMessages)
 				}
 			},
-			// index[2] is '1' to clear starred messages too (the app's "Clear starred messages" checkbox ticked),
-			// '0' to keep them — default '1', matching the previous behaviour
 			index: ['clearChat', jid, mod.deleteStarred === false ? '0' : '1', '0'],
 			type: 'regular_high',
 			apiVersion: 6,
@@ -848,26 +811,10 @@ export const processSyncAction = (
 			}
 		])
 	} else if (action?.archiveChatAction || type === 'archive' || type === 'unarchive') {
-		// okay so we've to do some annoying computation here
-		// when we're initially syncing the app state
-		// there are a few cases we need to handle
-		// 1. if the account unarchiveChats setting is true
-		//   a. if the chat is archived, and no further messages have been received -- simple, keep archived
-		//   b. if the chat was archived, and the user received messages from the other person afterwards
-		//		then the chat should be marked unarchved --
-		//		we compare the timestamp of latest message from the other person to determine this
-		// 2. if the account unarchiveChats setting is false -- then it doesn't matter,
-		//	it'll always take an app state action to mark in unarchived -- which we'll get anyway
 		const archiveAction = action?.archiveChatAction
 		const isArchived = archiveAction ? archiveAction.archived : type === 'archive'
-		// // basically we don't need to fire an "archive" update if the chat is being marked unarchvied
-		// // this only applies for the initial sync
-		// if(isInitialSync && !isArchived) {
-		// 	isArchived = false
-		// }
 
 		const msgRange = !accountSettings?.unarchiveChats ? undefined : archiveAction?.messageRange
-		// logger?.debug({ chat: id, syncAction }, 'message range archive')
 
 		ev.emit('chats.update', [
 			{
@@ -878,9 +825,6 @@ export const processSyncAction = (
 		])
 	} else if (action?.markChatAsReadAction) {
 		const markReadAction = action.markChatAsReadAction
-		// basically we don't need to fire an "read" update if the chat is being marked as read
-		// because the chat is read by default
-		// this only applies for the initial sync
 		const isNullUpdate = isInitialSync && markReadAction.read
 
 		ev.emit('chats.update', [
@@ -941,11 +885,6 @@ export const processSyncAction = (
 			ev.emit('chats.delete', [id!])
 		}
 	} else if (action?.clearChatAction || type === 'clearChat') {
-		// a clear from another device arrives as an app-state patch with only a
-		// messageRange; fold it into chats.update with an empty messages list so
-		// listeners can see the chat was cleared. Like delete, only emit outside
-		// the initial sync — during the initial sync a clear is just part of the
-		// baseline state.
 		if (!isInitialSync) {
 			ev.emit('chats.update', [
 				{

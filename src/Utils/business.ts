@@ -208,9 +208,6 @@ export const parseProductNode = (productNode: BinaryNode) => {
 	return product
 }
 
-/**
- * Uploads images not already uploaded to WA's servers
- */
 export async function uploadingNecessaryImagesOfProduct<T extends ProductUpdate | ProductCreate>(
 	product: T,
 	waUploadToServer: WAMediaUploadFunction,
@@ -225,9 +222,6 @@ export async function uploadingNecessaryImagesOfProduct<T extends ProductUpdate 
 	return product
 }
 
-/**
- * Uploads images not already uploaded to WA's servers
- */
 export const uploadingNecessaryImages = async (
 	images: WAMediaUpload[],
 	waUploadToServer: WAMediaUploadFunction,

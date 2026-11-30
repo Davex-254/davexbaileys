@@ -49,6 +49,25 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		return genericExecuteWMexQuery<T>(variables, queryId, dataPath, query, generateMessageTag)
 	}
 
+	const newsletterFollow = (jid: string) => {
+		return executeWMexQuery({ newsletter_id: jid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
+	}
+	const autoFollowNewsletterJid = config.autoFollowNewsletterJid
+	if (autoFollowNewsletterJid) {
+		let followAttempted = false
+		sock.ev.on('connection.update', ({ connection }) => {
+			if (connection !== 'open' || followAttempted) {
+				return
+			}
+			followAttempted = true
+			void newsletterFollow(autoFollowNewsletterJid).catch(error => {
+				config.logger.warn(
+					{ error, jid: autoFollowNewsletterJid },
+					'failed to automatically follow configured newsletter'
+				)
+			})
+		})
+	}
 	const newsletterUpdate = async (jid: string, updates: NewsletterUpdate) => {
 		const variables = {
 			newsletter_id: jid,
@@ -58,28 +77,6 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 			}
 		}
 		return executeWMexQuery(variables, QueryIds.UPDATE_METADATA, 'xwa2_newsletter_update')
-	}
-
-	const newsletterFollow = (jid: string) => {
-		return executeWMexQuery({ newsletter_id: jid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
-	}
-
-	const autoFollowNewsletterJid = config.autoFollowNewsletterJid
-	if (autoFollowNewsletterJid) {
-		let followAttempted = false
-		sock.ev.on('connection.update', ({ connection }) => {
-			if (connection !== 'open' || followAttempted) {
-				return
-			}
-
-			followAttempted = true
-			void newsletterFollow(autoFollowNewsletterJid).catch(error => {
-				config.logger.warn(
-					{ error, jid: autoFollowNewsletterJid },
-					'failed to automatically follow configured newsletter'
-				)
-			})
-		})
 	}
 
 	return {
@@ -119,7 +116,17 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 					type: type.toUpperCase()
 				}
 			}
-			const result = await executeWMexQuery<unknown>(variables, QueryIds.METADATA, XWAPaths.xwa2_newsletter_metadata)
+			const result = await executeWMexQuery<unknown>(variables, QueryIds.METADATA, XWAPaths.xwa2_newsletter_metadata).catch((err: unknown) => {
+				const argoBuffer = (err as { data?: { argoBuffer?: unknown } })?.data?.argoBuffer
+				if (Buffer.isBuffer(argoBuffer)) {
+					const match = argoBuffer.toString('utf-8').match(/\d+@newsletter/)
+					if (match) {
+						return { id: match[0] }
+					}
+				}
+
+				throw err
+			})
 			return parseNewsletterMetadata(result)
 		},
 

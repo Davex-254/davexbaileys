@@ -3,6 +3,10 @@
     "target": "ES2020",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "outDir": "lib",
+    "declaration": true,
+    "sourceMap": true,
+    "declarationMap": true,
     "moduleDetection": "force",
 
     "lib": ["ES2020", "ESNext.Array", "DOM"],
@@ -15,6 +19,7 @@
 
     // Type Safety
     "strict": true,
+    "strictNullChecks": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitThis": true,
@@ -23,8 +28,12 @@
 
     // Interop
     "esModuleInterop": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
 
+    // DX Boosters
+    "allowJs": false,
+    "checkJs": false,
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  "exclude": ["node_modules"]
 }
