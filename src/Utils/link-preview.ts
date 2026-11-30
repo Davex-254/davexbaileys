@@ -5,7 +5,6 @@ import { extractImageThumb, getHttpStream } from './messages-media'
 
 const THUMBNAIL_WIDTH_PX = 192
 
-/** Fetches an image and generates a thumbnail for it */
 const getCompressedJpegThumbnail = async (url: string, { thumbnailWidth, fetchOpts }: URLGenerationOptions) => {
 	const stream = await getHttpStream(url, fetchOpts)
 	const result = await extractImageThumb(stream, thumbnailWidth)
@@ -15,7 +14,6 @@ const getCompressedJpegThumbnail = async (url: string, { thumbnailWidth, fetchOp
 export type URLGenerationOptions = {
 	thumbnailWidth: number
 	fetchOpts: {
-		/** Timeout in ms */
 		timeout: number
 		proxyUrl?: string
 		headers?: HeadersInit
@@ -24,12 +22,6 @@ export type URLGenerationOptions = {
 	logger?: ILogger
 }
 
-/**
- * Given a piece of text, checks for any URL present, generates link preview for the same and returns it
- * Return undefined if the fetch failed or no URL was found
- * @param text first matched URL in text
- * @returns the URL info required to generate link preview
- */
 export const getUrlInfo = async (
 	text: string,
 	opts: URLGenerationOptions = {
@@ -38,7 +30,6 @@ export const getUrlInfo = async (
 	}
 ): Promise<WAUrlInfo | undefined> => {
 	try {
-		// retries
 		let retries = 0
 		const maxRetry = 5
 
@@ -83,28 +74,16 @@ export const getUrlInfo = async (
 			}
 
 			if (opts.uploadImage) {
-				// A bad/missing thumbnail must not kill the whole preview:
-				// title/description were already fetched. Fall through to
-				// the local-compression path (also fault-tolerant) on failure.
-				try {
-					const { imageMessage } = await prepareWAMessageMedia(
-						{ image: { url: image! } },
-						{
-							upload: opts.uploadImage,
-							mediaTypeOverride: 'thumbnail-link',
-							options: opts.fetchOpts
-						}
-					)
-					urlInfo.jpegThumbnail = imageMessage?.jpegThumbnail ? Buffer.from(imageMessage.jpegThumbnail) : undefined
-					urlInfo.highQualityThumbnail = imageMessage || undefined
-				} catch (error: any) {
-					opts.logger?.debug({ err: error.stack, url: previewLink }, 'error in generating thumbnail')
-					try {
-						urlInfo.jpegThumbnail = image ? (await getCompressedJpegThumbnail(image, opts)).buffer : undefined
-					} catch {
-						// No thumbnail — the preview (title/description) still returns.
+				const { imageMessage } = await prepareWAMessageMedia(
+					{ image: { url: image! } },
+					{
+						upload: opts.uploadImage,
+						mediaTypeOverride: 'thumbnail-link',
+						options: opts.fetchOpts
 					}
-				}
+				)
+				urlInfo.jpegThumbnail = imageMessage?.jpegThumbnail ? Buffer.from(imageMessage.jpegThumbnail) : undefined
+				urlInfo.highQualityThumbnail = imageMessage || undefined
 			} else {
 				try {
 					urlInfo.jpegThumbnail = image ? (await getCompressedJpegThumbnail(image, opts)).buffer : undefined

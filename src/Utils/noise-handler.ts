@@ -189,7 +189,6 @@ export const makeNoiseHandler = ({
 			const certDecoded = decrypt(serverHello!.payload!)
 
 			const { intermediate: certIntermediate, leaf } = proto.CertChain.decode(certDecoded)
-			// leaf
 			if (!leaf?.details || !leaf?.signature) {
 				throw new Boom('invalid noise leaf certificate', { statusCode: 400 })
 			}

@@ -2,12 +2,10 @@ import { LRUCache } from 'lru-cache'
 import type { proto } from '../../WAProto/index.js'
 import type { ILogger } from './logger'
 
-/** Number of sent messages to cache in memory for handling retry receipts */
 const RECENT_MESSAGES_SIZE = 512
 
 const MESSAGE_KEY_SEPARATOR = '\u0000'
 
-/** Timeout for session recreation - 1 hour */
 const RECREATE_SESSION_TIMEOUT = 60 * 60 * 1000 // 1 hour in milliseconds
 const PHONE_REQUEST_DELAY = 3000
 export interface RecentMessageKey {
@@ -39,17 +37,14 @@ export interface RetryStatistics {
 	phoneRequests: number
 }
 
-// Retry reason codes matching WhatsApp Web's Signal error codes.
 export enum RetryReason {
 	UnknownError = 0,
 	SignalErrorNoSession = 1,
 	SignalErrorInvalidKey = 2,
 	SignalErrorInvalidKeyId = 3,
-	/** MAC verification failed - most common cause of decryption failures */
 	SignalErrorInvalidMessage = 4,
 	SignalErrorInvalidSignature = 5,
 	SignalErrorFutureMessage = 6,
-	/** Explicit MAC failure - session is definitely out of sync */
 	SignalErrorBadMac = 7,
 	SignalErrorInvalidSession = 8,
 	SignalErrorInvalidMsgKey = 9,
@@ -59,7 +54,6 @@ export enum RetryReason {
 	StatusRevokeDelay = 13
 }
 
-/** Error codes that indicate a MAC failure and require immediate session recreation */
 const MAC_ERROR_CODES = new Set([RetryReason.SignalErrorInvalidMessage, RetryReason.SignalErrorBadMac])
 
 export class MessageRetryManager {
@@ -108,14 +102,10 @@ export class MessageRetryManager {
 		this.maxMsgRetryCount = maxMsgRetryCount
 	}
 
-	/**
-	 * Add a recent message to the cache for retry handling
-	 */
 	addRecentMessage(to: string, id: string, message: proto.IMessage): void {
 		const key: RecentMessageKey = { to, id }
 		const keyStr = this.keyToString(key)
 
-		// Add new message
 		this.recentMessagesMap.set(keyStr, {
 			message,
 			timestamp: Date.now()
@@ -125,25 +115,17 @@ export class MessageRetryManager {
 		this.logger.debug(`Added message to retry cache: ${to}/${id}`)
 	}
 
-	/**
-	 * Get a recent message from the cache
-	 */
 	getRecentMessage(to: string, id: string): RecentMessage | undefined {
 		const key: RecentMessageKey = { to, id }
 		const keyStr = this.keyToString(key)
 		return this.recentMessagesMap.get(keyStr)
 	}
 
-	/**
-	 * Check if a session should be recreated based on retry count, history, and error code.
-	 * MAC errors (codes 4 and 7) trigger immediate session recreation regardless of timeout.
-	 */
 	shouldRecreateSession(
 		jid: string,
 		hasSession: boolean,
 		errorCode?: RetryReason
 	): { reason: string; recreate: boolean } {
-		// If we don't have a session, always recreate
 		if (!hasSession) {
 			this.sessionRecreateHistory.set(jid, Date.now())
 			this.statistics.sessionRecreations++
@@ -153,7 +135,6 @@ export class MessageRetryManager {
 			}
 		}
 
-		// IMMEDIATE recreation for MAC errors - session is definitely out of sync
 		if (errorCode !== undefined && MAC_ERROR_CODES.has(errorCode)) {
 			this.sessionRecreateHistory.set(jid, Date.now())
 			this.statistics.sessionRecreations++
@@ -170,7 +151,6 @@ export class MessageRetryManager {
 		const now = Date.now()
 		const prevTime = this.sessionRecreateHistory.get(jid)
 
-		// If no previous recreation or it's been more than an hour
 		if (!prevTime || now - prevTime > RECREATE_SESSION_TIMEOUT) {
 			this.sessionRecreateHistory.set(jid, now)
 			this.statistics.sessionRecreations++
@@ -183,10 +163,6 @@ export class MessageRetryManager {
 		return { reason: '', recreate: false }
 	}
 
-	/**
-	 * Parse error code from retry receipt's retry node.
-	 * Returns undefined if no error code is present.
-	 */
 	parseRetryErrorCode(errorAttr: string | undefined): RetryReason | undefined {
 		if (errorAttr === undefined || errorAttr === '') {
 			return undefined
@@ -197,7 +173,6 @@ export class MessageRetryManager {
 			return undefined
 		}
 
-		// Validate it's a known RetryReason
 		if (code >= RetryReason.UnknownError && code <= RetryReason.StatusRevokeDelay) {
 			return code as RetryReason
 		}
@@ -205,32 +180,20 @@ export class MessageRetryManager {
 		return RetryReason.UnknownError
 	}
 
-	/**
-	 * Check if an error code indicates a MAC failure
-	 */
 	isMacError(errorCode: RetryReason | undefined): boolean {
 		return errorCode !== undefined && MAC_ERROR_CODES.has(errorCode)
 	}
 
-	/**
-	 * Increment retry counter for a message
-	 */
 	incrementRetryCount(messageId: string): number {
 		this.retryCounters.set(messageId, (this.retryCounters.get(messageId) || 0) + 1)
 		this.statistics.totalRetries++
 		return this.retryCounters.get(messageId)!
 	}
 
-	/**
-	 * Get retry count for a message
-	 */
 	getRetryCount(messageId: string): number {
 		return this.retryCounters.get(messageId) || 0
 	}
 
-	/**
-	 * Restore a persisted retry count without lowering an in-memory count.
-	 */
 	restoreRetryCount(messageId: string, retryCount: number): void {
 		if (!Number.isFinite(retryCount)) {
 			retryCount = this.maxMsgRetryCount
@@ -241,27 +204,17 @@ export class MessageRetryManager {
 		}
 	}
 
-	/**
-	 * Check if message has exceeded maximum retry attempts
-	 */
 	hasExceededMaxRetries(messageId: string): boolean {
 		return this.getRetryCount(messageId) >= this.maxMsgRetryCount
 	}
 
-	/**
-	 * Mark retry as successful
-	 */
 	markRetrySuccess(messageId: string): void {
 		this.statistics.successfulRetries++
-		// Clean up retry counter for successful message
 		this.retryCounters.delete(messageId)
 		this.cancelPendingPhoneRequest(messageId)
 		this.removeRecentMessage(messageId)
 	}
 
-	/**
-	 * Mark retry as failed
-	 */
 	markRetryFailed(messageId: string): void {
 		this.statistics.failedRetries++
 		this.retryCounters.delete(messageId)
@@ -269,11 +222,7 @@ export class MessageRetryManager {
 		this.removeRecentMessage(messageId)
 	}
 
-	/**
-	 * Schedule a phone request with delay
-	 */
 	schedulePhoneRequest(messageId: string, callback: () => void, delay: number = PHONE_REQUEST_DELAY): void {
-		// Cancel any existing request for this message
 		this.cancelPendingPhoneRequest(messageId)
 
 		this.pendingPhoneRequests[messageId] = setTimeout(() => {
@@ -285,9 +234,6 @@ export class MessageRetryManager {
 		this.logger.debug(`Scheduled phone request for message ${messageId} with ${delay}ms delay`)
 	}
 
-	/**
-	 * Cancel pending phone request
-	 */
 	cancelPendingPhoneRequest(messageId: string): void {
 		const timeout = this.pendingPhoneRequests[messageId]
 		if (timeout) {

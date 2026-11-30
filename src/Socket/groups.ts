@@ -68,7 +68,6 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 			}
 		}
 
-		// TODO: properly parse LID / PN DATA
 		sock.ev.emit('groups.update', Object.values(data))
 
 		return data
@@ -157,20 +156,14 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 				return { status: p.attrs.error || '200', jid: p.attrs.jid }
 			})
 		},
-		groupParticipantsUpdate: async (jid: string, participants: string[], action: ParticipantAction, tag?: string) => {
+		groupParticipantsUpdate: async (jid: string, participants: string[], action: ParticipantAction) => {
 			const result = await groupQuery(jid, 'set', [
 				{
 					tag: action,
 					attrs: {},
 					content: participants.map(jid => ({
 						tag: 'participant',
-						// A member tag is a free-text label (max 30 chars) the
-						// official app sends as a `tag` attribute on the
-						// <participant> node of a w:g2 <modify> action
-						// (WhatsApp APK 2.26.45.71: C13710jB.A04, set via
-						// C2JZ.A00 -> C17232wK.A00; empty text = clear, so
-						// no tag attribute means 'clear the tag').
-						attrs: { jid, ...(action === 'modify' && tag ? { tag } : {}) }
+						attrs: { jid }
 					}))
 				}
 			])
@@ -211,12 +204,6 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 			return result?.attrs.jid
 		},
 
-		/**
-		 * revoke a v4 invite for someone
-		 * @param groupJid group jid
-		 * @param invitedJid jid of person you invited
-		 * @returns true if successful
-		 */
 		groupRevokeInviteV4: async (groupJid: string, invitedJid: string) => {
 			const result = await groupQuery(groupJid, 'set', [
 				{ tag: 'revoke', attrs: {}, content: [{ tag: 'participant', attrs: { jid: invitedJid } }] }
@@ -224,11 +211,6 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 			return !!result
 		},
 
-		/**
-		 * accept a GroupInviteMessage
-		 * @param key the key of the invite message, or optionally only provide the jid of the person who sent the invite
-		 * @param inviteMessage the message to accept
-		 */
 		groupAcceptInviteV4: ev.createBufferedFunction(
 			async (key: string | WAMessageKey, inviteMessage: proto.Message.IGroupInviteMessage) => {
 				key = typeof key === 'string' ? { remoteJid: key } : key
@@ -243,10 +225,7 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 					}
 				])
 
-				// if we have the full message key
-				// update the invite message to be expired
 				if (key.id) {
-					// create new invite message that is expired
 					inviteMessage = proto.Message.GroupInviteMessage.fromObject(inviteMessage)
 					inviteMessage.inviteExpiration = 0
 					inviteMessage.inviteCode = ''
@@ -262,7 +241,6 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 					])
 				}
 
-				// generate the group add message
 				await upsertMessage(
 					{
 						key: {
@@ -310,7 +288,6 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 export const extractGroupMetadata = (result: BinaryNode) => {
 	const group = getBinaryNodeChild(result, 'group')
 	if (!group) {
-		// Mirror WAWeb: surface server/client errors with their code+text instead of crashing.
 		const errorNode = getBinaryNodeChild(result, 'error')
 		if (errorNode) {
 			const code = errorNode.attrs.code ? +errorNode.attrs.code : 500
@@ -373,13 +350,11 @@ export const extractGroupMetadata = (result: BinaryNode) => {
 		joinApprovalMode: !!getBinaryNodeChild(group, 'membership_approval_mode'),
 		memberAddMode,
 		participants: getBinaryNodeChildren(group, 'participant').map(({ attrs }) => {
-			// TODO: Store LID MAPPINGS
 			return {
 				id: attrs.jid!,
 				phoneNumber: isLidUser(attrs.jid) && isPnUser(attrs.phone_number) ? attrs.phone_number : undefined,
 				lid: isPnUser(attrs.jid) && isLidUser(attrs.lid) ? attrs.lid : undefined,
 				username: attrs.participant_username || attrs.username || undefined,
-				tag: attrs.tag || undefined,
 				admin: (attrs.type || null) as GroupParticipant['admin']
 			}
 		}),

@@ -10,7 +10,6 @@ export const decompressingIfRequired = async (buffer: Buffer) => {
 	if (2 & buffer.readUInt8()) {
 		buffer = await inflatePromise(buffer.slice(1))
 	} else {
-		// nodes with no compression have a 0x00 prefix, we remove that
 		buffer = buffer.slice(1)
 	}
 
@@ -155,7 +154,7 @@ export const decodeDecompressedBinaryNode = (
 		const device = readByte()
 		const user = readString(readByte()!)
 
-		let server: JidServer = 's.whatsapp.net' // default whatsapp server
+		let server: JidServer = 's.whatsapp.net'
 		if (domainType === WAJIDDomains.LID) {
 			server = 'lid'
 		} else if (domainType === WAJIDDomains.HOSTED) {
@@ -261,7 +260,6 @@ export const decodeDecompressedBinaryNode = (
 		throw new Error('invalid node')
 	}
 
-	// read the attributes in
 	const attributesLength = (listSize - 1) >> 1
 	for (let i = 0; i < attributesLength; i++) {
 		const key = readString(readByte()!)

@@ -11,32 +11,22 @@ import {
 	jidNormalizedUser
 } from '../WABinary'
 
-// Same phone-number pattern as WABinary's isJidBot, applied against the user
-// part so the check is invariant to @c.us ↔ @s.whatsapp.net normalization.
 const BOT_PHONE_REGEX = /^1313555\d{4}$|^131655500\d{2}$/
 
-/**
- * Mirrors WA Web's `Wid.isRegularUser()` (user ∧ ¬PSA ∧ ¬Bot). Used to gate tctoken
- * storage against malformed notifications — WA Web filters server-side but we
- * defend here for parity with `WAWebSetTcTokenChatAction.handleIncomingTcToken`.
- * Works for both pre- and post-normalized JIDs (`@c.us` vs `@s.whatsapp.net`).
- */
 function isRegularUser(jid: string | undefined): boolean {
 	if (!jid) return false
 	const user = jid.split('@')[0] ?? ''
-	if (user === '0') return false // PSA
-	if (BOT_PHONE_REGEX.test(user)) return false // Bot by phone pattern
-	if (isJidMetaAI(jid)) return false // MetaAI (@bot server)
+	if (user === '0') return false
+	if (BOT_PHONE_REGEX.test(user)) return false
+	if (isJidMetaAI(jid)) return false
 	return !!(isPnUser(jid) || isLidUser(jid) || isHostedPnUser(jid) || isHostedLidUser(jid) || jid.endsWith('@c.us'))
 }
 
-const TC_TOKEN_BUCKET_DURATION = 604800 // 7 days
-const TC_TOKEN_NUM_BUCKETS = 4 // ~28-day rolling window
+const TC_TOKEN_BUCKET_DURATION = 604800
+const TC_TOKEN_NUM_BUCKETS = 4
 
-/** Sentinel key under `tctoken` store holding a JSON array of tracked storage JIDs for cross-session pruning. */
 export const TC_TOKEN_INDEX_KEY = '__index'
 
-/** Read the persisted tctoken JID index and return its entries (never contains the sentinel key itself). */
 export async function readTcTokenIndex(keys: SignalKeyStoreWithTransaction): Promise<string[]> {
 	const data = await keys.get('tctoken', [TC_TOKEN_INDEX_KEY])
 	const entry = data[TC_TOKEN_INDEX_KEY]
@@ -50,7 +40,6 @@ export async function readTcTokenIndex(keys: SignalKeyStoreWithTransaction): Pro
 	}
 }
 
-/** Build a SignalDataSet fragment that writes the merged index (persisted ∪ added) under the sentinel key. */
 export async function buildMergedTcTokenIndexWrite(
 	keys: SignalKeyStoreWithTransaction,
 	addedJids: Iterable<string>
@@ -66,7 +55,6 @@ export async function buildMergedTcTokenIndexWrite(
 	}
 }
 
-// WA Web has separate sender/receiver AB props for these but they're identical today
 export function isTcTokenExpired(timestamp: number | string | null | undefined): boolean {
 	if (timestamp === null || timestamp === undefined) return true
 	const ts = typeof timestamp === 'string' ? parseInt(timestamp) : timestamp
@@ -86,7 +74,6 @@ export function shouldSendNewTcToken(senderTimestamp: number | undefined): boole
 	return currentBucket > senderBucket
 }
 
-/** Resolve JID to LID for tctoken storage (WA Web stores under LID) */
 export async function resolveTcTokenJid(
 	jid: string,
 	getLIDForPN: (pn: string) => Promise<string | null>
@@ -96,7 +83,6 @@ export async function resolveTcTokenJid(
 	return lid ?? jid
 }
 
-/** Resolve target JID for issuing privacy token based on AB prop 14303 */
 export async function resolveIssuanceJid(
 	jid: string,
 	issueToLid: boolean,
@@ -138,13 +124,9 @@ export async function buildTcTokenFromJid({
 		const tcTokenData = await authState.keys.get('tctoken', [storageJid])
 		const entry = tcTokenData?.[storageJid]
 		const tcTokenBuffer = entry?.token
-		const timestamp = entry?.timestamp
 
-		if (!tcTokenBuffer?.length || timestamp === undefined || isTcTokenExpired(timestamp)) {
+		if (!tcTokenBuffer?.length || isTcTokenExpired(entry?.timestamp)) {
 			if (tcTokenBuffer) {
-				// Preserve senderTimestamp so shouldSendNewTcToken() keeps its dedupe state
-				// after we drop the unusable peer token. Only wipe the record entirely when
-				// there's nothing worth keeping.
 				const cleared =
 					entry?.senderTimestamp !== undefined
 						? { token: Buffer.alloc(0), senderTimestamp: entry.senderTimestamp }
@@ -157,7 +139,7 @@ export async function buildTcTokenFromJid({
 
 		baseContent.push({
 			tag: 'tctoken',
-			attrs: { t: String(timestamp) },
+			attrs: {},
 			content: tcTokenBuffer
 		})
 
@@ -191,7 +173,6 @@ export async function storeTcTokensFromIqResult({
 			continue
 		}
 
-		// In notifications tokenNode.attrs.jid is your own device JID, not the sender's
 		const rawJid = jidNormalizedUser(fallbackJid || tokenNode.attrs.jid)
 		if (!isRegularUser(rawJid)) continue
 		const storageJid = await resolveTcTokenJid(rawJid, getLIDForPN)
@@ -200,7 +181,6 @@ export async function storeTcTokensFromIqResult({
 
 		const existingTs = existingEntry?.timestamp ? Number(existingEntry.timestamp) : 0
 		const incomingTs = tokenNode.attrs.t ? Number(tokenNode.attrs.t) : 0
-		// timestamp-less tokens would be immediately expired
 		if (!incomingTs) continue
 		if (existingTs > 0 && existingTs > incomingTs) continue
 

@@ -15,10 +15,6 @@ export type LidMappingUpdateResult = {
 
 export type SyncActionResult = ContactsUpsertResult | LidMappingUpdateResult
 
-/**
- * Process contactAction and return events to emit.
- * Pure function - no side effects.
- */
 export const processContactAction = (
 	action: proto.SyncActionValue.IContactAction,
 	id: string | undefined,
@@ -36,10 +32,8 @@ export const processContactAction = (
 
 	const lidJid = action.lidJid
 	const idIsPn = isPnUser(id)
-	// PN is in index[1], not in contactAction.pnJid which is usually null
 	const phoneNumber = idIsPn ? id : action.pnJid || undefined
 
-	// Always emit contacts.upsert
 	results.push({
 		event: 'contacts.upsert',
 		data: [
@@ -53,7 +47,6 @@ export const processContactAction = (
 		]
 	})
 
-	// Emit lid-mapping.update if we have valid LID-PN pair
 	if (lidJid && isLidUser(lidJid) && idIsPn) {
 		results.push({
 			event: 'lid-mapping.update',

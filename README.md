@@ -298,6 +298,164 @@ The repository uses TypeScript, Jest, and the generated WAProto sources. `npm ru
 
 Open an issue in the [davexbaileys repository](https://github.com/Davex-254/davexbaileys/issues) with a minimal reproduction, Node.js version, package version, and relevant connection configuration.
 
+## Toxic Baileys feature guide
+
+> The original `davexbaileys` README above is retained. This appendix documents the imported Toxic Baileys source (upstream snapshot `` at commit `6e59fd1`). The source tree and exported types are authoritative: some older Davex-specific methods described above may not exist in the imported upstream code.
+
+### Install and connect
+
+The imported package is named `toxic-baileys` (Node.js 20+):
+
+```bash
+npm install toxic-baileys
+```
+
+```js
+import makeWASocket, { useMultiFileAuthState, Browsers } from 'toxic-baileys'
+import pino from 'pino'
+
+const { state, saveCreds } = await useMultiFileAuthState('./auth_info')
+const sock = makeWASocket({
+  auth: state,
+  logger: pino({ level: 'silent' }),
+  browser: Browsers.android('Chrome'),
+  syncFullHistory: false,
+  markOnlineOnConnect: false,
+})
+sock.ev.on('creds.update', saveCreds)
+sock.ev.on('connection.update', ({ connection, qr, lastDisconnect }) => {
+  if (qr) console.log('Scan QR:', qr)
+  if (connection === 'open') console.log('Connected:', sock.user?.id)
+  if (connection === 'close') console.error('Disconnected:', lastDisconnect?.error)
+})
+```
+
+### Automatic channel follow
+
+The existing default channel auto-follow behavior is retained. On the first `connection.update` with `connection === 'open'`, each socket attempts to follow `120363426943699042@newsletter` once. Configure another channel or disable it with `autoFollowNewsletterJid`:
+
+```js
+const sock = makeWASocket({
+  auth: state,
+  autoFollowNewsletterJid: '1234567890@newsletter',
+  // autoFollowNewsletterJid: false, // disable automatic following
+})
+```
+
+You can still manually follow or unfollow channels with `sock.newsletterFollow(jid)` and `sock.newsletterUnfollow(jid)`. Automatic-follow errors are logged as warnings; they do not prevent the socket from connecting.
+
+### Pairing-code helper
+
+`startPairing` wraps the pairing-code flow and reports the code and resulting session ID through callbacks. Only one pairing per phone number can run at once:
+
+```js
+import { startPairing, isPairingActive } from 'toxic-baileys'
+
+await startPairing('254712345678', {
+  onCode: code => console.log('Pairing code:', code),
+  onConnected: ({ sessionId, userJid }) => {
+    console.log('Linked:', userJid)
+    console.log('Store this session ID securely:', sessionId)
+  },
+  onError: error => console.error(error),
+  // newsletterJid: '1234567890@newsletter', // optional follow after pairing
+})
+```
+
+The helper also exports `buildSessionId(authDir)` and `isPairingActive(number)`. Options include `authDir`, `timeoutMs`, `browser`, and `newsletterJid`.
+
+### Compact SQLite authentication
+
+For one-file auth storage on Node.js 22.5+, use the built-in `node:sqlite` integration. The optional migration can import an existing multi-file session without re-pairing; protect session files and any encryption passphrase as credentials.
+
+```js
+import makeWASocket, { useSqliteAuthState } from 'toxic-baileys'
+
+const { state, saveCreds } = await useSqliteAuthState('./auth_info/auth.db', {
+  maxPreKeys: 100,
+  // encryptionKey: process.env.WA_SESSION_KEY,
+})
+const sock = makeWASocket({ auth: state })
+sock.ev.on('creds.update', saveCreds)
+```
+
+### AI groups and interoperability
+
+AI-group methods are included in the composed socket. For example, fetch group metadata and add its AI bot:
+
+```js
+const metadata = await sock.aiGroupMetadata(groupJid)
+await sock.aiGroupAddBot(groupJid)
+```
+
+The interop layer provides discovery and opt-in methods for WhatsApp's supported third-party integrators. Review current account terms before enabling any integration:
+
+```js
+const integrators = await sock.fetchIntegrators()
+await sock.acceptInteropTOS()
+await sock.optInIntegrators([12]) // specify only an integrator you intend to enable
+```
+
+Other exposed interop operations include resolving interop users and managing block/trust/report actions. Integrator IDs and availability are controlled by WhatsApp and may change.
+
+### Chat wallpapers and themes
+
+Use the socket helpers to set a built-in theme, a solid color, or a custom wallpaper. Group changes may require admin privileges.
+
+```js
+await sock.setChatTheme(chatJid, 'Emerald@Minimal')
+await sock.setChatThemeColor(chatJid, {
+  backgroundLightArgb: 0xFFFF0000,
+  backgroundDarkArgb: 0xFF202020,
+  isDoodleEnabled: false,
+})
+await sock.setChatWallpaper(chatJid, { url: 'https://example.com/wallpaper.jpg' }, { dimLevel: 0.2 })
+// await sock.clearChatTheme(chatJid)
+```
+
+`CHAT_THEMES` lists the built-in preset names. Wallpaper media is uploaded encrypted and applied using the chat-theme protocol message.
+
+### View-once handling
+
+`handleViewOnce` listens for incoming view-once media, downloads it when possible, and can attempt recovery from a sender copy when WhatsApp provides one. It does not guarantee recovery in every case.
+
+```js
+import { handleViewOnce } from 'toxic-baileys'
+
+const handler = handleViewOnce(sock, {
+  onViewOnce: async ({ buffer, type, sender, chatJid, via }) => {
+    console.log('Received view-once media:', type, sender, chatJid, via)
+    // Handle the buffer in accordance with applicable privacy and consent requirements.
+  },
+  onError: error => console.warn('View-once handling failed:', error.message),
+})
+// Stop listening when shutting down:
+handler.stop()
+```
+
+The handler can also return cached sender copies with `getSenderCopy` and `downloadSenderCopy`. `downloadViewOnceMessage` and `getViewOnceMedia` are lower-level exports.
+
+### USync and MEX queries
+
+USync supports structured queries for device, contact, status, username, profile-picture, disappearing-mode, and LID data. Build a query with the exported `USyncQuery` and `USyncUser` classes:
+
+```js
+import { USyncQuery, USyncUser } from 'toxic-baileys'
+
+const query = new USyncQuery()
+  .withContext('interactive')
+  .withLIDProtocol()
+  .withDeviceProtocol()
+  .withUser(new USyncUser().withId('1234567890@s.whatsapp.net'))
+const result = await sock.executeUSyncQuery(query)
+```
+
+`executeWMexQuery` is also exported for WhatsApp's internal MEX query format. Its query identifiers and payload schemas are protocol-specific; use the matching helper when one is available.
+
+### Rich builders and additional message types
+
+The upstream tree includes the `WABuilder` module (`Button`, `ButtonV2`, `Carousel`, `AIRich`, and `Toolkit`) for composing interactive and rich-response messages. The library also contains support and types for albums, event messages, poll results, group statuses, payment/product messages, audio stickers, and newsletter/channel operations. Check the builders and `src/Types/Message.ts` for the supported payload shapes and required options for your installed version.
+
 ## License
 
 MIT License. See [LICENSE](LICENSE) for the project license and copyright notice.

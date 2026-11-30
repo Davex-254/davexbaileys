@@ -78,7 +78,6 @@ export type SignalRepository = {
 	deleteSession(jids: string[]): Promise<void>
 }
 
-// Optimized repository with pre-loaded LID mapping store
 export interface SignalRepositoryWithLIDStore extends SignalRepository {
 	lidMapping: LIDMappingStore
 	close?: () => void

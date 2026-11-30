@@ -1,6 +1,5 @@
 import type { USyncQueryProtocol } from '../../Types/USync'
 import { assertNodeErrorFree, type BinaryNode, getBinaryNodeChild } from '../../WABinary'
-//import { USyncUser } from '../USyncUser'
 
 export type KeyIndexData = {
 	timestamp: number
@@ -32,9 +31,6 @@ export class USyncDeviceProtocol implements USyncQueryProtocol {
 	}
 
 	getUserElement(/* user: USyncUser */): BinaryNode | null {
-		//TODO: Implement device phashing, ts and expectedTs
-		//TODO: if all are not present, return null <- current behavior
-		//TODO: otherwise return a node w tag 'devices' w those as attrs
 		return null
 	}
 

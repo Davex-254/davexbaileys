@@ -1,700 +1,222 @@
-# Changelog
-
-## v1.3.1 (2026-11-24)
-
-- **jimp 0.16.3 bundled** — jimp is now a regular dependency (exact `0.16.3`), so it installs automatically with the package. This is the version that uploads a full profile picture; newer jimp versions cannot.
-- **Published dependencies fixed** — 1.3.0 was published with no dependencies listed in the registry metadata, so `npm install` did not pull the library's dependencies. 1.3.1 declares all 15 dependencies.
-
-
-## v1.3.0 (2026-11-22)
-
-Polls and poll voting, channel status and polls, app-state controls, view-once recovery, native interactive buttons, and the upstream catch-up from WhiskeySockets/Baileys.
-
-- **Polls and poll voting** — quiz and timed polls, poll add-option, poll update passthrough, and `sendPollVote` with the LID voter-id fix.
-- **Channels** — channel status publishing and management, channel poll voting, scheduled posts, status responses, view receipts, and directory search.
-- **App-state** — pin chats and messages, personal and close-friends status, privacy controls, automatic sync-key resolve on connect, and pin safety for non-existent messages.
-- **View-once** — V2 envelope and the recovery helpers `downloadViewOnceMessage` and `extractViewOnceMedia`.
-- **Native interactive buttons** — `cta_url`, `cta_copy`, `quick_reply`, `single_select`, `cta_call`.
-- **Member tag, sticker packs, group status** — member tag text and `group-participants.update`, sticker pack publisher/cover/hash, link preview on group statuses, and `sendGroupHistory`.
-- **Upstream catch-up** — 20 PRs and 2 merged fixes from WhiskeySockets/Baileys.
-
-## Unreleased
-### Fork-specific changes from the upstream Baileys base
-- **Group Status:** Added `sock.sendGroupStatus(jid, content)` for text and media status updates visible only to members of the target group.
-- **Wrapped media detection:** `relayMessage` now normalizes wrapped message content before computing the outgoing `mediatype` stanza attribute, covering group-status and ephemeral/view-once media messages.
-- The remaining API, authentication flow, and event system continue to follow the upstream Baileys behavior.
-
-### View once recovery (2026-11-21)
-
-The bot's `.vvsave` command proved that view once media can be recovered
-once the connection uses an Android browser identity — but the unwrap and
-download logic lived in the bot. The fork now carries it, so any bot can
-recover a view once with one call instead of reimplementing the unwrap:
-
-- **`downloadViewOnceMessage(message, type, options, ctx?)`** unwraps a view
-  once message and downloads its media. When the media arrived with a media
-  key but no URL/directPath, it first asks the sender's device to re-serve
-  it via `ctx.reuploadRequest` (`sock.updateMediaMessage`) — previously
-  `downloadMediaMessage` threw before it could reupload when there was no
-  URL at all. Throws a Boom (400) when the message is not view once media,
-  or when it has no URL and no reupload was supplied.
-- **`extractViewOnceMedia(content)`** is the pure unwrap + detect step: it
-  peels disappearing-message and view once wrappers (V1, V2, V2Extension,
-  nested, plus documentWithCaptionMessage) and returns the inner media, its
-  kind (`image` / `video` / `audio` / `document` / `ptv`) and whether it is
-  view once. It also counts document view once and a bare media message
-  carrying the `viewOnce` flag — cases `isViewOnceMessage` (the send-path
-  check, unchanged) does not cover.
-
-Bot-side stays bot-side: the browser identity choice, where the original
-message comes from (store / quoted copy), and where the recovered media is
-sent.
-
-### Contacts: add, edit and remove
-
-The contact controls were in the socket from the start but never listed
-here — they are the ones the bot's contact commands use:
-
-- **`sock.addOrEditContact(jid, contact)`** saves or updates a WhatsApp
-  contact for a JID. `contact` carries the name (`fullName` /
-  `firstName`) and the LID/phone JIDs; the contact is saved in WhatsApp
-  only, not in the phone's address book. Sent as a contact sync patch.
-- **`sock.removeContact(jid)`** removes a WhatsApp contact (a contact
-  sync patch with a null contact).
-
-### Pin safety and poll vote in LID-addressed groups (2026-11-21)
-
-- **Pin safety:** `sock.pinMessage(jid, key, duration?)` now refuses to
-  pin a message that is not in the chat — the message is looked up in
-  the store first, and a missing message (or one that belongs to another
-  chat) is refused instead of sent. Pinning a message that does not exist
-  got an account flagged, so the pin is only sent after the message is
-  found.
-- **Poll vote in LID-addressed groups:** `sock.sendPollVote(...)` now
-  uses the bot's LID as the voter id when the poll is LID-addressed
-  (creator JID, participant or addressing mode is a LID); otherwise it
-  uses the phone JID as before. Receivers decrypt a vote with the voter
-  id from the vote message's key, so the wrong form made the vote
-  undecryptable and it never counted — the send still succeeded, which is
-  how the 2026-11-21 "Alice" poll showed a vote sent but stayed 0/0.
-
-### Poll voting (2026-11-21)
-
-No Baileys had a simple way to vote on a poll — every fork could only send a
-vote that was already encrypted. The fork can now vote by option name:
-
-- **`sock.sendPollVote(jid, pollCreationMessageKey, options, pollInfo)`**
-  encrypts the vote and sends it through the raw `pollUpdateMessage`
-  passthrough. `options` is one option name or a list of them;
-  `pollInfo.messageSecret` is the poll creation message's
-  `messageContextInfo.messageSecret`, and `pollInfo.creatorJid` defaults
-  to the author of the creation key. The fork does not look the creation
-  message up in any store.
-- **`encryptPollVote(vote, ctx)`** (`src/Utils/process-message.ts`) is the
-  exact mirror of `decryptPollVote`: the same two-step HMAC-SHA256 key
-  derivation from the creation message's secret, AES-256-GCM with a random
-  12-byte IV and a 16-byte tag, over a `PollVoteMessage` of SHA-256 option
-  hashes — verified by round-trip tests against `decryptPollVote`.
-- The receive side is unchanged: incoming votes are still not decrypted
-  live (the commented-out block stays as it is).
-
-### Channel status publishing & management (2026-11-21)
-
-Channel statuses can now be published and managed from the socket:
-
-- **Send:** `sock.newsletterSendStatus(jid, content, options?)` posts a text, image, video or audio status to a channel and returns the server id (`newsletterStatusServerId`) to use for reactions and pins. Image/video statuses can be marked as a question (`question: true`) or as AI-generated content (`aiContent: true`); a question can be answered with `interactionType: 'question_response'` plus `parentServerId`.
-- **React:** `sock.newsletterReactStatus(jid, serverId, emoji | null)` reacts to a status, or removes the reaction with `null`.
-- **Revoke:** `sock.newsletterRevokeStatus(jid, statusId)` deletes a published status.
-- **Fetch:** `sock.newsletterFetchStatus(jid, { count, before?, after? })` lists published statuses, paginated by server id.
-
-### Polls: quiz, timed, add-option, vote passthrough (2026-11-21)
-
-Poll creation now covers the newer poll shapes, all verified against the
-app's own proto fields (PollCreationMessage fields 9-11, PollAddOptionMessage
-field 121):
-
-- **Quiz polls:** `poll: { pollType: 1, correctAnswer }` sends a quiz poll
-  (single-select only; the correct answer must be one of the values).
-- **Timed polls:** `poll: { endTime, hideParticipantName, allowAddOption }`
-  sets the closing time (unix seconds, must be in the future), hides voter
-  names, and lets participants add their own options.
-- **Add an option:** `sock.sendMessage(jid, { pollAddOption: { pollCreationMessageKey, option } })`
-  adds one option to an existing poll (the option hash is derived the same way
-  vote aggregation matches options). A raw `pollAddOptionMessage` passes
-  through untouched.
-- **Vote update:** a raw `pollUpdateMessage` (pre-encrypted vote) passes
-  through untouched for callers that encrypted the vote themselves.
-- **Alias:** `selectableOptionsCount` is accepted alongside the historic
-  `selectableCount` (the proto name wins if both are given).
-
-
-### Fresh sessions resolve on their own (2026-11-20)
-
-- **Fixed:** chat actions that need synced state (archive, pin, clear, status audience) now work on a freshly connected session without a manual step.
-
-### Privacy, pins and statuses fixed (2026-11-20)
-
-Several account and chat controls that did not work are now fixed:
-
-- **Privacy settings:** `sock.updatePrivacySettings({ call, status, last, online, profile, groupadd, readreceipts, messages })` changes any combination of the eight settings in one call; each one is sent through its own privacy query and the rest are left alone.
-- **Status audience default:** `sock.updateStatusDistributionMode(mode, userJids?)` sets the default audience for new statuses — contacts, allow list, deny list, or Close Friends (mode 3).
-- **Pin and unpin chats:** `sock.pinChat(jid, pin?)` pins or unpins a chat; `sock.archiveChat(jid, archive, lastMessages)` archives or unarchives it.
-- **Pin and unpin messages:** `sock.pinMessage(jid, key, duration?)` pins a message in a group or 1:1 chat (default 1 day, up to 30 days) and `sock.unpinMessage(jid, key)` removes it.
-- **Personal status:** `sock.sendPersonalStatus(content, options?)` posts a status to `status@broadcast`.
-- **Close Friends status:** `sock.sendCloseFriendsStatus(content, closeFriendJids, options?)` posts a status visible only to the given close friends (close-friends audience marker plus the recipient list).
-- **Status viewing and reactions:** `sock.markStatusViewed(key, participant?)` marks a group or personal status as viewed, and `sock.reactToStatus(jid, key, emoji, statusJidList?)` reacts to a group or personal status.
-
-### Native interactive buttons (2026-11-16)
-
-Baileys can now send real interactive messages with native-flow buttons —
-no third-party plugin needed. The `gifted-btns` npm package (mauricegift)
-was checked as the reference for the mechanism, but its main file is
-heavily obfuscated with an anti-tamper check, so it is NOT installed or run;
-the same capability is implemented natively here, following the proven
-chaeulso/baileys reference implementation.
-
-- **Authoring:** `sock.sendMessage(jid, { text, footer, interactiveButtons: [...] })`
-  or the reference-style `nativeFlow` field (same shape). `interactiveButtons`
-  is an alias for `nativeFlow`.
-- **Button kinds:** `{ id }` quick-reply, `{ copy }` copy-to-clipboard
-  (`cta_copy`), `{ url }` open link (`cta_url`, `useWebview` for an in-app
-  webview), `{ call }` dial (`cta_call`), `{ sections }` option sheet
-  (`single_select`), plus already-shaped `{ name, buttonParamsJson }` rows
-  passed through untouched. `text`/`buttonText` is the display text,
-  `icon` is upper-cased automatically. `offerText` (+ `offerUrl`,
-  `offerCode`, `offerExpiration`) adds a limited-time-offer banner and
-  `optionText` (+ `optionTitle`) a bottom sheet.
-- **Media headers:** `image` / `video` / `document` / `location` /
-  `product` with a `caption` become the interactive header; any other media
-  (e.g. audio) is rejected with `Invalid media type for interactive message
-  header` (Boom 400). `audioFooter` attaches a voice-note footer, `bizJid`
-  / `shopSurface` add collection / storefront headers.
-- **Wire:** `relayMessage` auto-injects the `<biz>` binary node (mixed
-  native-flow v9, first-party-flow v2, `order_details` for
-  `review_and_pay`, product-list for `listMessage`, quality-control
-  always) whenever the message is an interactive shape, unless one is
-  already present; `addBizAttributes` on the relay options forces it
-  (secureMetaServiceLabel). `sendMessage` also adds the `bot` node
-  (`biz_bot: '1'`) for interactive messages in 1:1 chats; groups get only
-  the `biz` node.
-- **API:** `prepareNativeFlowButtons`, `hasValidInteractiveHeader` and
-  `shouldIncludeBizBinaryNode` (Utils), `getBizBinaryNode` (WABinary), and
-  the `NativeFlowButton` / `NativeFlowButtonShorthand` /
-  `NativeFlowButtonRow` / `NativeFlowSection` types.
-
-### Upstream catch-up (WhiskeySockets/Baileys, 2026-11-16)
-
-Caught the fork up with upstream HEAD (bb0a87e) and 20 open upstream PRs.
-Nothing here changes the fork's own features; these are upstream fixes
-ported by hand (the fork is spacesocket-lineage, so no cherry-pick applies
-cleanly).
-
-- **Media downloads no longer fail on the `a.whatsapp.net` placeholder host**
-  (upstream a5c3ee7 / PR #2900) — some media messages carry a `url` on
-  `a.whatsapp.net`, which does not resolve, while their `directPath` is
-  valid. `extractHost` now returns `undefined` for that host so the
-  download falls back to `mmg.whatsapp.net`.
-- **`WIN32` → `WIN_HYBRID`** in the connection validator (upstream 0af2386).
-- **Poll result snapshot message field 114 → 115** (PR #2887) — WAProto
-  `pollResultSnapshotMessageV3` moved; proto, encoder and Message decoder
-  updated.
-- **WhatsApp Web version bumped to `[2, 3000, 1054660005]`** (PR #2905) —
-  hardcoded fallback only; the bot fetches the live version at connect.
-- **History-sync requests now carry `privacy_sensitive: '1'`** (PR #2853,
-  adapted — the fork routes peer-data operations through `sendPeerMessage`,
-  so the attribute is added there) or the server drops the request
-  silently. `fetchMessageHistory` also normalises `oldestMsgTimestamp`
-  (ms → s).
-- **Pairing-code registration hardened** (PR #2872) — the link-code
-  companion-reg stanza is only processed at the `primary_hello` stage,
-  registration uses a proper nonce buffer, and a successful pairing now
-  sets `registered: true`.
-- **Undecryptable own messages are acked, not retried** (PR #2864) — stops
-  a `<stream:error><ack/>` teardown when the bot cannot decrypt its own
-  message.
-- **Socket close errors now include the close code/reason** (PR #2865).
-- **Presence is only sent when the account name actually changed**
-  (PR #2789) — stops a nameless `<presence/>` marking the account online.
-- **Auth state is written atomically** (PR #2855) — temp file + rename,
-  so a crash mid-write cannot corrupt `creds.json` and lose the session.
-- **Community metadata accepts `<community>` or `<group>`** (PR #2808)
-  with a clear error when neither is present.
-- **Buffered edits no longer clobber the upsert timestamp** (PR #2896).
-- **Message receipts no longer overwrite the send timestamp** (PR #2879) —
-  receipts now arrive as a proper `message-receipt.update` event with
-  receipt/read/played timestamps.
-- **View-once sends carry `<meta view_once="true"/>`** (PR #2837) — covers
-  retry resends too. This fixes *sending* view-once (`.toviewonce`); it
-  does not affect receiving others' view-once (`.vv`).
-- **Retry resends no longer double-encrypt** (PR #2898) — the participant
-  is no longer added to the regular fan-out, and sessions are asserted
-  before the dedicated retry encryption.
-- **Retry requests are charged once per accepted id** (PR #2892) — new
-  `acceptRetryIds` helper; not-from-me retry requests return early.
-- **Sender-key map is set only from keys actually produced** (PR #2891).
-- **Retry counts are restored, never lowered** (PR #2888) — new
-  `restoreRetryCount`; the fallback path no longer deletes the cache key
-  at the limit.
-- **Retry resends use LID-aware addressing** (PR #2856) — new
-  `isOwnDeviceJid` / `buildRetryResendAddressing`; our own device is
-  matched by LID, not just the user part.
-- **Media re-upload works for JSON-persisted messages** (PR #2835) —
-  media-retry keys accept a base64 string as well as a buffer, and an
-  expired link (403 with an expired `oe` signature) or a 404/410 now
-  triggers a re-upload instead of failing.
-- **Channel statuses are acked** (PR #2883, adapted) — a contact's status
-  stanza is now acked via `sendMessageAck` when it carries no newsletter
-  payload, or the server kills the stream ~50 minutes later. Newsletter
-  statuses stay un-acked (the fork's deliberate design). The offline node
-  processor now handles the `status` type.
-- **Newsletter media uploads use the newsletter paths** (PR #2434) —
-  `NEWSLETTER_MEDIA_PATH_MAP` (`/newsletter/newsletter-*`), server
-  thumbnail generation (`server_thumb_gen=1`) and transcoding for
-  video/gif/ptv, and the upload result returns `thumbnailDirectPath` /
-  `thumbnailSha256`; newsletter messages now carry those fields and omit
-  `url` (directPath only).
-
-### Bug Fixes
-
-- **Group history bundles now encrypt with the `group-history` media type** —
-  `sendGroupHistory` encrypted the bundle file as `document` media (HKDF info
-  "WhatsApp Document Keys"), but the official client uses a dedicated
-  `group-history` media type whose HKDF info is literally "Group History"
-  (WhatsApp APK 2.26.45.71, `C14030jh.java` MmsType table). The recipient's
-  phone derives the bundle keys with "Group History", so the bot's file
-  decrypted to garbage, the SHA-256 check failed and the bundle was silently
-  dropped — and the phone only creates the history notice after a successful
-  import, so no notice from the bot ever appeared (the server still acked the
-  send, and WhatsApp Web showed the raw notice). `MEDIA_HKDF_KEY_MAPPING` /
-  `MEDIA_PATH_MAP` gained a `group-history` entry, `hkdfInfoKey` returns the
-  literal "Group History" for it, and `sendGroupHistory` now encrypts and
-  uploads with that type. Nothing else in the bundle changed (Ft1 encoding,
-  bundle/notice proto fields and metadata were already correct).
-
-- **Group member tag / role changes (`modify`) now emit `group-participants.update`** —
-  the `w:g2` `modify` notification (member tag / admin-role change, confirmed
-  as a recognised action in the official app's GroupNotificationHandler —
-  WhatsApp APK 2.26.45.71, `C1S4.java:31035`) was reduced to bare JID strings
-  in `handleGroupNotification`, and `process-message` then `JSON.parse`d each
-  param, which throws on a bare JID — so the `modify` event never fired and
-  the bot's membership-tag handler never ran. `handleGroupNotification` now
-  builds the same full participant objects as promote/demote/add
-  (`{ id, phoneNumber, lid, username, admin }`, JSON-stringified into
-  `messageStubParameters`), and the `CHANGE_NUMBER` case parses defensively
-  (bare JID falls back to `{ id }` instead of throwing). Verified with a
-  synthetic `processMessage` test: bare-JID and JSON-object params both emit
-  `group-participants.update` with action `modify` and the participant
-  attributes intact.
+# 1.9.2 (2026-11-29)
 
 ### Features
+- **Group statuses are received now** — group status posts arrive as `<status>` stanzas, which the socket previously acked and dropped. They are now decrypted and emitted as normal `messages.upsert` events wrapped in `groupStatusMessageV2`, so bots can detect and moderate them. If decryption fails (missing sender key), a retry receipt is sent so the phone re-sends with the key.
+- **Delete a group status** — new `sock.deleteGroupStatus(jid, key)` deletes a group status post the way the official app does: a bare REVOKE protocol message encrypted with the group sender key and sent on the status channel. Regular message deletes are ignored by WhatsApp for group statuses.
+- **Link previews on text group statuses** — `sendGroupStatus` now resolves link previews for text content, so a posted link shows its preview card instead of the bare URL.
 
-- **Member tag (`modify`) now carries the tag text** — `groupParticipantsUpdate`
-  gained an optional 4th `tag` argument: for the `modify` action a non-empty
-  tag is sent as a `tag` attribute on the `<participant>` node
-  (`<modify><participant jid="..." tag="TEXT"/></modify>`), matching the
-  official app's member-tag flow (WhatsApp APK 2.26.45.71: the tag is a
-  free-text label, max 30 chars, stored on the participant record
-  `C13710jB.A04`, read from group metadata via
-  `GroupParticipantsManager.getMemberTag`, and set through the group request
-  layer — `C2JZ.A00` → `C17232wK.A00`, empty text = clear). Omitting the
-  tag sends the bare modify (clear). `GroupParticipant` gained a `tag`
-  field, and `extractGroupMetadata` + `handleGroupNotification` now parse
-  `attrs.tag`, so tags set in the official app show up in group metadata
-  instead of being dropped. The official client only ever sets its OWN tag;
-  setting another member's tag is unproven and left to the live test.
+### Fixes
+- **Poll votes actually count now** — `sendPollVote` was relaying the vote without the `<meta polltype="vote" content_type="add_on">` stanza node that real votes carry, so WhatsApp never processed it as a vote. The node is now attached.
+- **Sender keys no longer evict each other** — duplicate sender-key distributions pushed duplicate states into the 5-slot sender key record and could evict the real key, breaking group decryption after a while. Distributions for a known key now only fast-forward its chain.
+- **Interactive sends return the sent message** — `sendMessage` with interactive, interactive-button or product content returned the relay result (a message id string) instead of the sent `WAMessage`, so `.key` was undefined for callers. It now returns the message like every other send.
+- **Group message decryption on GitHub installs** — the committed `lib/Utils/decode-wa-message.js` had drifted from source and routed sender-key (`skmsg`) payloads to the wrong decryptor, returning empty bytes. It is now synced with the source build.
 
-- **Link preview on group statuses** (`sock.sendGroupStatus()`) — a text
-  group status containing a URL now gets the same link preview card
-  (title / description / thumbnail) a regular message would. `sendMessage`
-  already wired `getUrlInfo` into `generateWAMessage`; `sendGroupStatus`
-  did not, so statuses never got a preview. The socket's link-preview
-  config (`linkPreviewImageThumbnailWidth`,
-  `generateHighQualityLinkPreview`, HTTP `options`, `logger`) is now
-  passed through `GroupStatusDeps` and into `generateWAMessageContent`,
-  exactly like `sendMessage`. No new API: `sendGroupStatus(jid, { text:
-  'see https://example.com' })` just works.
+# 1.9.1 (2026-11-28)
 
+### Fixes
+- **Solid chat theme colors actually change the background now** — `setChatThemeColor` was sending the light/dark colors as hex strings in the `colorLight`/`colorDark` proto fields, which WhatsApp silently ignores, so only the bubble colors of preset themes ever changed. The colors now go out as ARGB numbers in the `backgroundLightArgb`/`backgroundDarkArgb` fields (the format the official app uses), so a solid color theme recolors the whole chat background, with or without the doodle pattern. Hex strings (`colorLight: '#FF69B4'`) are still accepted and converted.
 
-- **Group history sharing** (`sock.sendGroupHistory()`) — the native
-  `messageHistoryBundle` flow WhatsApp's own client uses when an admin
-  adds a member (last 25–100 messages, E2EE). Reverse-engineered from
-  the WhatsApp Android APK: the history is an encrypted bundle file
-  (Ft1 protobuf of WebMessageInfo entries) uploaded as document media,
-  then a `messageHistoryBundle` message plus a `messageHistoryNotice`
-  record are sent into the group; the receivers' clients download,
-  decrypt and import the bundle. A standalone notice on its own is
-  dropped by the server — the bundle file is the actual history. No
-  public Baileys fork, whatsmeow or other library had implemented this
-  (re-verified Sep 2026); this is the first native implementation.
+### Features
+- **One-call chat wallpaper** — new `sock.setChatWallpaper(jid, image, options)` uploads an image buffer (or `{ url }`) as encrypted `chat-wallpaper-image` media and applies it as the chat background in one call, for DMs and groups. Pre-uploaded media (`{ directPath, mediaKey, fileEncSha256, fileSha256 }`) is accepted too, and `dimLevel` controls how much the image is dimmed behind messages.
 
-  ```ts
-  await sock.sendGroupHistory('120363432773315685@g.us', ['109771495633133@lid'], messages)
-  ```
+# 1.9.0 (2026-11-27)
 
-  `messages` are full `proto.IWebMessageInfo` objects (key + content +
-  timestamp). The bundle is encrypted with the document media keys and
-  uploaded to `/mms/document`. Live test 2026-11-13 ~12:4x EAT (VPS,
-  baba hany → tester group, 5 messages to new member
-  109771495633133@lid): **bundle + notice both sent and visible in the
-  group** (bundle 3EB06BAF5CC794022D0095, notice 3EB0254E19B3B9BC0E7BCD,
-  directPath `/v/t62.7119-24/794138976_3019077851787904_904926531635696930`).
-  Whether the new member's client imported the history is pending the
-  user's check on his phone.
+### Features
+- **Reporting suite** — report spam the way the official app does. `sock.reportSpam(messages)` sends one report per message with the verifiable message content attached and returns the server's `reportId` for each; `sock.reportSpam(jid)` (or `sock.reportTarget(jid)`) reports a contact, group or channel by JID in a single report. Ready-made wrappers cover the common cases: `reportContact`, `reportGroup`, `reportStatus`, `reportNewsletter`, `reportChannelStatus`, `reportEvent`, and `reportAndBlock` for the report-and-block action. All 36 official report flows are exported as `SPAM_FLOWS` (plus `SPAM_REPORT_REASONS`), so reports land in the right review queue. Reporting alone blocks nobody — the reported account receives nothing.
 
-- **Delete and clear chat** (`sock.clearChat()`, `sock.deleteChat()`,
-  `sock.deleteMessage()`, `sock.deleteMessageForMe()`)
+# 1.8.9 (2026-11-27)
 
-  `deleteMessage(jid, key)` deletes a message for everyone (revoke; in
-  a group an admin can delete someone else's message).
-  `deleteMessageForMe(jid, key, timestamp, deleteMedia?)` deletes one
-  message for yourself only. `clearChat(jid, lastMessages)` removes
-  the WHOLE conversation — all its messages — for you, the chat stays
-  in the list; this is not deleting one message. `clearChat` takes an
-  optional third argument `{ deleteStarred: false }` to keep starred
-  messages — the app's "Clear starred messages" checkbox unticked;
-  by default starred messages are cleared too. `deleteChat(jid,
-  lastMessages)` removes the whole chat for you. The chat functions
-  are named wrappers around the existing `chatModify` app-state
-  patches (same pattern as `star`). `lastMessages` is the chat's
-  messages (at least the latest one) — the server clears everything
-  up to the last message's timestamp, so pass the latest message to
-  clear the whole conversation.
+### Features
+- **Sound stickers** — stickers with audio now decode properly instead of arriving as empty messages. The proto definitions gained the sound-sticker fields (`Message.audioStickerMessage` wrapper, plus `premium`, `emojis` and `audioMessage` inside `StickerMessage`), and incoming sound stickers unwrap to a regular `stickerMessage` with the audio attached, so `getContentType` and media downloads work as usual.
+- **Proto tooling fix** — `WAProto/GenerateStatics.sh` now runs from its own folder, so regenerating the proto definitions works from the repo root (it previously failed with a missing-file error). The `WAProto.proto` text was also synced with the shipped definitions for the sound-sticker fields.
 
-  ```ts
-  await sock.deleteMessage('254143947797@s.whatsapp.net', msg.key)
-  await sock.deleteMessageForMe('254143947797@s.whatsapp.net', msg.key, msg.messageTimestamp)
-  await sock.clearChat('254143947797@s.whatsapp.net', [latestMessage])
-  await sock.deleteChat('254143947797@s.whatsapp.net', [latestMessage])
-  ```
+# 1.8.8 (2026-11-27)
 
-  Live test 2026-11-10 07:53 EAT (VPS, sikimo.254 → baba hany):
-  **delete for everyone works** — test message 3EB06041462A45DD1CC03B
-  sent and revoked. The other three are **blocked, not by the code**
-  (unit tests 5/5 pass, patches are well-formed) but by the session:
-  the app-state sync key (`myAppStateKeyId` AAAAAKKa) was never
-  shared to Baileys — the session was imported from CASPER-XD-ULTRA,
-  so `session/` has no `app-state-sync-key` file and `appPatch`
-  fails with `myAppStateKey ("AAAAAKKa") not present`. A full
-  `resyncAppState` + 60s wait did not make the phone share the key;
-  it is only shared when a companion links. To live-test those
-  three, Baileys needs to link via pairing code so the phone shares
-  the key. Research 2026-11-10 (online code + decompiled APK)
-  confirmed there is **no other way** to clear a chat: every library
-  uses this same app-state patch, and the app's own `ClearChatMutation`
-  matches it exactly — so the blocker is the missing key, not the
-  function.
+### Features
+- **Compact sessions** — `useSqliteAuthState()` is now fully shipped (it existed in the source but was never compiled into the package). Your whole session lives in one small SQLite database file (built-in `node:sqlite`, Node 22.5+, no extra packages) instead of thousands of JSON files. Old pre-keys are pruned automatically (`maxPreKeys`, default 100), the database compacts itself on startup when it passes `compactThresholdBytes` (default 3 MB), and an optional `encryptionKey` encrypts the session at rest with AES-256-GCM. Existing multi-file sessions migrate in place with `migrateFromFolder` — no re-pairing. The returned object also exposes `compact()` and `prunePreKeys()` helpers.
+- **Pre-key pruning for multi-file sessions** — `useMultiFileAuthState(folder, { maxPreKeys: 100 })` now optionally deletes old pre-key files beyond the newest N, so long-running bots stop accumulating thousands of dead key files. Off by default.
+- **Status docs** — the README now documents posting your own status to groups and private contacts with `sendStatusMention` (group JIDs expand to participants) and choosing a status audience with `statusJidList`.
 
-- **Clear done on another device is now surfaced** (`chats.update` with empty `messages`)
+# 1.8.7 (2026-11-26)
 
-  Incoming app-state patches flow through `processSyncAction`, which
-  already emitted `deleteChatAction` as `chats.delete` and
-  `archiveChatAction` as `chats.update`, but had no branch for
-  `clearChatAction` — a clear from another device was decoded and
-  silently dropped. A `clearChatAction` now emits `chats.update` with
-  `[{ id, messages: [] }]` (the empty `messages` is the "cleared"
-  signal), gated on non-initial sync like the delete branch. Live
-  retest 2026-11-11 confirmed Baileys surfaces no discrete clear
-  event from another device — only a generic app-state `server_sync`
-  notice — so this branch also needs the app-state sync key to
-  decrypt the patch before it can fire; unit tests 3/3 pass.
+### Features
+- **Chat themes** — set WhatsApp's built-in chat theme presets or a solid background color on any chat or group. New socket methods `setChatTheme(jid, theme)`, `setChatThemeColor(jid, { backgroundLightArgb, backgroundDarkArgb, isDoodleEnabled })` and `clearChatTheme(jid)`, plus the `CHAT_THEMES` preset list exported from the package. Solid colors go through the `colorLight`/`colorDark` proto fields, so custom colors actually apply. See the Chat Themes section in the README.
+- **Stealth device targeting types** — the `isSecret`, `protected` and `me` relay options are now declared in the shipped type definitions (the runtime support was already there).
 
-- **Ask the phone for a missing app-state sync key** (`sock.requestAppStateSyncKey(keyIds)`)
+# 1.8.6 (2026-11-26)
 
-  Sends a peer `APP_STATE_SYNC_KEY_REQUEST` protocol message to our
-  own JID — the same shape whatsmeow sends (`appstate.go`
-  `requestAppStateKeys` via `SendPeerMessage`). Baileys already
-  handles the expected answer, `APP_STATE_SYNC_KEY_SHARE`, by storing
-  the key and emitting `creds.update` with `myAppStateKeyId`. The
-  general peer-message sender was factored out as `sock.sendPeerMessage()`
-  (the existing `sendPeerDataOperationMessage` now uses it; the TODO in
-  `messages-send.ts` calling for exactly this is resolved). Key IDs are
-  the base64 IDs Baileys uses, e.g. `['AAAAAKKZ', 'AAAAAKKa']` — the
-  rotated current key first, then the old one. Runner script
-  `request-appstate-key.js` sends the request and watches 90s for the
-  key file to appear. **Unproven, not a fix yet:** nobody has published
-  proof the phone answers this for a rotated key on an imported session,
-  and WhatsApp throttles it to one request per key per 24h — run at most
-  once a day. If no key arrives, re-linking via pairing code remains the
-  documented fix. Unit test: wire shape 2/2 pass (key bytes round-trip).
+### Features
+- **View-once sender copies kept for 24 hours** — `handleViewOnce` now retains sender copies for `senderCopyCacheMs` (default 24 hours, was effectively 5 minutes), and copies that were recovered keep their downloaded buffer, so a view-once can still be retrieved long after it arrived even if WhatsApp has deleted the media since. The returned handler gains `getSenderCopy(senderJid, type?)` and `downloadSenderCopy(senderJid, type?)` for fetching a cached copy on demand, for example when someone replies to an old view-once.
 
-  ```ts
-  await sock.requestAppStateSyncKey(['AAAAAKKZ', 'AAAAAKKa'])
-  ```
+# 1.8.5 (2026-11-26)
 
-- **Full-image profile picture (uncropped DP)** — `generateProfilePicture`
-  now takes `options: { full?: boolean; width?; height?; quality? }`,
-  passed through `sock.updateProfilePicture(jid, content, options)`.
-  With `{ full: true }` the image goes up **as it is — no crop, no
-  padding, no background**: a JPEG within the server's limit is sent
-  byte-for-byte, anything else is converted to JPEG at quality 92.
-  WhatsApp rejects profile pictures whose longest side is over 640
-  (`not-acceptable`), so a bigger image is scaled down to fit 640
-  with the aspect ratio kept and nothing cut off. Jimp is **0.16.3**
-  (downgraded from 1.6.1 at the user's direction) and is preferred
-  over sharp for this; `extractImageThumb` was updated to the 0.16.3
-  API as well. The default (no options) is the standard Baileys
-  behaviour: 640×640 center crop, quality 50.
+### Features
+- **Pairing handler** — `startPairing(number, options)` generates a pairing code fast (requested on the QR event with no artificial delay, the on-WhatsApp check raced against a 1.5s cap so it cannot block the code), re-registers the same code across reconnects so the code the user already has stays valid, and hands back a base64 session ID on connect through `onConnected`. Also exports `isPairingActive(number)` and `buildSessionId(authDir)`. See the Pairing Handler section in the README for a full example.
+- **WMex Argo responses** — when WhatsApp answers a WMex query with an Argo-encoded payload (mobile/Android platform clients), `executeWMexQuery` now throws a clear Boom carrying the raw buffer instead of crashing on JSON.parse, and `newsletterMetadata` recovers the channel JID from the Argo payload so invite lookups keep working.
+- **View-once handler** — `handleViewOnce(sock, options)` watches incoming messages, detects view-once media, downloads it, and recovers it from the sender's own keyed copy when WhatsApp withholds the keys (the unavailable-stub case). Also exports `getViewOnceMedia(content)` and `downloadViewOnceMessage(sock, message)`. The README now covers sending view-once and handling incoming view-once end to end.
 
-  ```ts
-  await sock.updateProfilePicture(sock.user.id, imageBuffer, { full: true })
-  ```
+# 1.8.4 (2026-11-25)
 
-  Live-tested 2026-11-10 08:10 EAT: the user's own 1008×2304 photo
-  (IMG-20261109-WA1104.jpg) was set as sikimo.254's DP with
-  `{ full: true }` — it was scaled to 280×640 to fit the server's
-  640 limit and accepted. Earlier probes showed the 1008×2304
-  original and a 447×1024 version are both rejected
-  (`not-acceptable`), while a 280×640 version is accepted, so 640 on
-  the longest side is the server's limit. The earlier
-  contain+white-padding version was rejected by the user and replaced
-  by this.
+### Features
+- **Chat wallpaper** — set a custom group chat wallpaper/theme image. Adds the `chat-wallpaper-image` media type (upload path `/mms/chat-wallpaper-image`, `Chat Wallpaper` media keys) and tags `CHAT_THEME_SETTING` protocol messages with the `chat_theme` envelope (`type="media"`, `mediatype="chat_theme"`) so Android applies them. See the Chat Wallpaper section in the README for a ready-to-use helper.
 
-- **Payment messages** (`sock.requestPayment()`, `sock.sendPayment()`, `sock.declinePaymentRequest()`, `sock.cancelPaymentRequest()`, `sock.sendPaymentInvite()`)
+# 1.8.3 (2026-11-25)
 
-  Sends WhatsApp payment cards: a payment request (`requestPaymentMessage`
-  with amount, currency, note and a 7-day expiry as the app uses), a
-  payment against a request (`sendPaymentMessage`, referencing the
-  request's key), declining or cancelling a request, and inviting someone
-  to a payment service (`paymentInviteMessage`: 1 = FBPAY, 2 = NOVI,
-  3 = UPI). Amounts are given in the currency's major units (500 =
-  500 KES) and sent as `amount1000` (thousandths) plus a `Money` value
-  in the currency's minor units (2 decimals by default, 0 for JPY/KRW,
-  3 for KWD/BHD). The background is a colour/id background only in v1
-  (no image upload). This only sends the request/message — moving money
-  still needs a payment provider; the library does not settle it.
+### Fixes
+- **Removed a stray sync-value log line** — the "requested the missing sync value from the phone" message was printed through Baileys' default logger instead of the socket logger, so it showed up even when the socket logger was set to silent. The auto-resolve still runs and logs its own errors; only the extra info line is gone.
 
-  ```ts
-  await sock.requestPayment('254143947797@s.whatsapp.net', {
-    amount: 500,
-    currency: 'KES',
-    note: 'lunch money'
-  })
-  ```
+# 1.8.2 (2026-11-24)
 
-  Live-tested 2026-11-10 on the VPS: a 100 KES request ("spacesocket
-  payment test") sent from sikimo.254 to baba hany — the server
-  accepted it (message id 3EB00BA765F8DB265415EC). Whether it renders
-  as a proper payment request card on the phone is still to be
-  confirmed by the user.
+### Features
+- **Android 13 is now the default browser** — new sessions present as Chrome on Android 13 instead of macOS Chrome
+- **Poll voting** (ported from Casper-Tech-ke/baileys) — `sendPollVote(jid, pollCreationMessageKey, options, pollInfo)` votes on a poll by option name, encrypting the vote with the poll creation message's secret; the voter JID is the bot's LID in LID-addressed groups so the vote actually counts, and poll votes are now hidden on decrypt failure like pins and reactions
+- **Message pinning** (ported from Casper-Tech-ke/baileys) — `pinMessage(jid, key, duration)` pins a message for everyone (24h, 7 days or 30 days) and `unpinMessage(jid, key)` removes the pin; pinning refuses a message that is not in the chat's store instead of sending a pin the server would flag
+- **Sync key auto-resolve** (ported from Casper-Tech-ke/baileys) — on connect, a session whose stored app-state sync key is missing asks the phone for it once, so archive/clear and other app-state operations stop failing on imported sessions
+- **Offline status routing** (ported from Casper-Tech-ke/baileys) — top-level `<status>` stanzas received while offline are now queued to the channel-status handler instead of dropped
 
-- **Send sticker packs** (`sock.sendStickerPack(jid, pack)`)
+### Fixes
+- **View-once sends are now marked at the stanza level** (upstream #2837, #2847) — outgoing view-once image, video, round video and audio (including inside disappearing messages) carry `<meta view_once="true"/>`, and the media type is read from the unwrapped content, so the receiver shows them as view-once
+- **Sender keys are only remembered for devices that actually got one** (upstream #2891) — a failed SKDM encryption no longer marks the device as done, so the next send retries it instead of silently skipping it
+- **Server encrypt notifications no longer crash without a count** (upstream #2924) — digest and post-quantum pre-key notifications are handled instead of crashing on a missing `<count>`; a digest check that times out is reported as failed, never as OK
+- **Restored message retry limits survive a restart** (upstream #2888) — retry counts read back from the cache are restored into the retry manager (non-finite values clamp to the limit) instead of being reset
+- **Media downloads no longer use the placeholder host** (upstream #2900) — a media URL on `a.whatsapp.net` falls back to `mmg.whatsapp.net` via the message's direct path
+- **Dropped downloads now error instead of hanging** (upstream #2923) — encrypted media downloads use `pipeline` so a connection dropped mid-body errors the returned stream
+- **WhatsApp version bumped to 2.3000.1054660005** (Casper's live-proven version)
 
-  Sends a whole sticker pack — up to 60 WebP stickers plus a tray icon —
-  as one `stickerPackMessage` the receiver can add to their sticker
-  collection. The pack is zipped in-memory (new dependency-free STORE
-  writer in `src/Utils/zip.ts`, with CRC-32), uploaded as media type
-  `sticker-pack`, and the tray icon is uploaded as
-  `thumbnail-sticker-pack`, encrypted under the pack's own mediaKey (the
-  proto carries no separate key for it, so the receiver derives it from
-  the pack's key — `encryptedStream` now accepts a `mediaKey` option for
-  this). Both media types are registered in `src/Defaults` with the
-  HKDF info strings from the official app ("WhatsApp Sticker Pack Keys"
-  / "WhatsApp Sticker Pack Thumbnail Keys") and the `/mms/sticker-pack`
-  upload path. The wire shape follows the app's `FMessageStickerPack`
-  builder: pack id, name, publisher, description, per-sticker metadata
-  (file name in the ZIP, emojis, animated/lottie flags), the pack ZIP's
-  hashes/direct path, and the tray icon's direct path + hashes
-  (thumbnail fixed at 252x252, as the app does).
+# 1.8.1 (2026-11-13)
 
-  ```ts
-  await sock.sendStickerPack('254143947797@s.whatsapp.net', {
-    name: 'My Pack',
-    publisher: 'spacesocket',
-    description: 'a test pack',
-    stickers: [
-      { data: stickerWebpBuffer, emojis: ['😀'] },
-      { data: animatedWebpBuffer, emojis: ['😂'], isAnimated: true }
-    ],
-    trayIcon: trayIconPngBuffer
-  })
-  ```
+### Fixes
+- **Media group statuses now carry the same status info WhatsApp itself sends** — image, video, audio and sticker statuses posted through `sendGroupStatus` now include the group-status attribution (author LID, falling back to the phone-number JID), the poster status id, and the E2EE media-key domain info on the media message, matching a status posted from the official app. Text statuses are unchanged.
 
-  Live-tested 2026-11-10 on the VPS: a 3-sticker pack ("spacesocket
-  test", tray icon) sent from sikimo.254 to baba hany — the server
-  accepted it (message id 3EB047F4BEBAD498E3A91B), and the user
-  confirmed it renders as a proper pack on his phone.
+# 1.8.0 (2026-11-12)
 
-- **LID ↔ phone-number mapping** (`sock.getPNForLID()`, `sock.getLIDForPN()`, `sock.getPNsForLIDs()`, `sock.getLIDsForPNs()`)
+### Features
+- **Group statuses now use the real group-status mechanism** (ported from Casper-Tech-ke/baileys) — `sendGroupStatus(jid, content, options)` wraps the content in `groupStatusMessageV2` and relays it to the group, so the status actually shows inside the group; background colour and font options are supported for text statuses
 
-  WhatsApp now addresses users by LID (a long-lived id) instead of their
-  phone number, and the two are only linked by a mapping the client
-  learns. The mapping store (`LIDMappingStore`) already existed, but the
-  lookups were buried in `sock.signalRepository.lidMapping`, and
-  `getPNForLID` returned the phone number with a `:0` device suffix
-  (`254181847643:0@s.whatsapp.net`) while `getLIDForPN` returned the LID
-  without one — so a plain `===` comparison against the phone number
-  failed. Fixed: device 0 is now omitted on the PN side too, matching
-  the LID side. The four lookups are now first-class socket functions.
+### Breaking changes
+- **`sendGroupStatus` has a new signature** — it used to take `(content, jids)` and post through the status-mentions mechanism, which never produced a real group status. It now takes `(jid, content, options)` like Casper's. `sendStatusMention` is unchanged and still uses the old mechanism.
 
-  - `sock.getPNForLID(lid)` — phone number for a LID, or `null`. Learned
-    only: the server does not disclose a phone number for a LID, so an
-    unlearned LID stays `null` (verified live: a username that resolves
-    to a LID with no shared history gives `null`).
-  - `sock.getLIDForPN(pn)` — LID for a phone number, or `null`. This one
-    has a server fallback: when the store misses, it asks the server via
-    USync and stores the answer.
-  - `sock.getPNsForLIDs(lids)` / `sock.getLIDsForPNs(pns)` — batch versions.
+# 1.7.1 (2026-11-12)
 
-  Mappings are learned from messages where both appear (group messages
-  carry `participant` LID + `participantAlt` phone number; 1:1 envelopes
-  carry the sender's LID alongside the chat's phone number) and persist
-  in the auth state (`lid-mapping` keys), so they survive restarts.
+### Fixes
+- **All 91 pre-existing TypeScript errors fixed** — `tsc -P tsconfig.build.json --noEmit` now reports 0 errors. Every fix is type-level only (missing type exports, annotations, and casts matching what the code already does at runtime): the compiled `lib/*.js` output is unchanged, and only the matching `lib/*.d.ts` declarations were updated. One latent error the fixes unmasked (a `logger` option the generator already reads) is fixed too.
 
-  Live-tested 2026-11-09 on the VPS from baba hany's session: after
-  sikimo.254 sent a message to baba hany, `getPNForLID` on sikimo's LID
-  returned the phone number in canonical form and `getLIDForPN` returned
-  the LID back — the mapping works both ways. A LID with no shared
-  history still returns `null`, as designed.
+# 1.7.0 (2026-11-12)
 
-- **WhatsApp usernames** (`sock.checkUsername()`, `sock.getMyUsername()`, `sock.findUserByUsername()`, and more)
+### Features
+- **Channel statuses — send and receive** (ported from Casper-Tech-ke/baileys) — `sendChannelStatus(jid, content, options)` posts a channel admin's 24h status via a top-level `<status>` stanza, and incoming channel statuses now arrive as a `newsletter.status` event instead of being invisible; the existing `<status>` ack for personal statuses is unchanged
+- **Payment messages** — `requestPayment`, `sendPayment`, `declinePaymentRequest`, `cancelPaymentRequest`, and `sendPaymentInvite` send WhatsApp payment request/card messages (amounts in major units, 7-day request expiry); moving money still needs a payment provider
+- **Sticker packs** — `sendStickerPack(jid, pack)` sends up to 60 WebP stickers plus a tray icon as one `stickerPackMessage` the receiver can add to their collection, with a dependency-free ZIP writer and `sticker-pack` media types
+- **Full-image profile pictures** — `updateProfilePicture(jid, content, { full: true })` uploads the image as-is with no crop or padding (scaled to fit WhatsApp's 640 limit, aspect kept); the default 640x640 center crop is unchanged
+- **Delete and clear chat upgrades** — `deleteMessage(jid, key)` deletes a message for everyone (admin delete in groups), `deleteMessageForMe(jid, key, timestamp, deleteMedia?)` deletes one message for yourself only, and `clearChat` now takes `{ deleteStarred: false }` to keep starred messages; a clear done on another device now surfaces as `chats.update` with empty `messages`
+- **Article cards** — `sendArticleCard(jid, card)` sends a text message with a link-preview card (title, body, URL, thumbnail)
+- **Premium sticker flags** — stickers can now carry `isAiSticker`, `isAvatar`, `isLottie`, and `accessibilityLabel`
+- **Markdown tables to AI rich responses** — `parseMarkdownTables` / `markdownToAIRichResponse` convert Markdown pipe tables and prose into native AI rich-response submessages (utility only, not wired into `sendMessage`)
+- **Peer messages and app-state sync key requests** — `sendPeerMessage` is now exposed (the peer-data-operation sender is built on it), and `requestAppStateSyncKey(keyIds)` asks the phone to share missing app-state sync keys
+- **Username query IDs can be patched at runtime** — `setUsernameQueryIds` updates the MEX query IDs without a new release, for when WhatsApp rotates them server-side
+- **LID lookups are first-class socket functions** — `getPNForLID`, `getPNsForLIDs`, `getLIDForPN`, `getLIDsForPNs` are now on the socket directly
 
-  The `@username` handles, separate from phone numbers: check availability,
-  claim one, and look people up by theirs. Implemented from the public
-  Baileys forks' username API (MEX queries + USync), not from the flagged
-  `@jexkcode/baileys` package.
+### Fixes
+- **LID-to-phone lookups no longer add a `:0` device suffix** — `getPNForLID` now returns the plain phone JID for device 0, matching the LID side, so plain `===` comparisons against the phone number work
 
-  - `sock.checkUsername(username)` — availability check via MEX
-    (`xwa2_username_check`); returns `{ available, username, session_id }`,
-    plus `suggestions` and `rejectionReasons` when taken.
-  - `sock.checkUsernameMulti(usernames)` — check several at once
-    (`xwa2_username_check_multi`).
-  - `sock.setUsername(username, { source, sessionId, pin })` — claim a
-    username (`xwa2_username_set`, `reserved: true`).
-  - `sock.deleteUsername()` — give up the account's username
-    (`xwa2_username_delete`).
-  - `sock.getMyUsername()` — this account's username, or `null`
-    (`xwa2_username_get`).
-  - `sock.getUsernameRecommendations(source?)` — suggestions for this account
-    (`xwa2_username_get_recommendations`).
-  - `sock.setUsernamePin(pin | null)` — set or clear the username PIN
-    (`xwa2_username_pin_set`).
-  - `sock.findUserByUsername(username, pin?)` — resolve a username to a JID
-    via USync (`contact` protocol with the username; returns
-    `{ jid, contact }` or `null`).
-  - `sock.fetchContactUsernames(...jids)` — look up usernames for JIDs via
-    USync (`username` protocol).
-  - `sock.setUsernameQueryIds({ ... })` — patch the MEX query IDs at runtime.
-    WhatsApp rotates these server-side, so a stale ID shows up as a
-    `GraphQL server error: Bad Request`; patching avoids a new release.
-    The current IDs are exported as `sock.USERNAME_QUERY_IDS`.
+# 1.6.0 (2026-10-20)
 
-  Live-tested 2026-11-09 on the VPS: `checkUsername('courtney')` → taken
-  (suggestions `courtney132`, `courtney838`, `courtney969`),
-  `checkUsername('spacesocket_test_xyz_987')` → free,
-  `getMyUsername()` → the test account's own username,
-  `findUserByUsername('courtney')` → `null` (a taken username is not always
-  resolvable without its PIN), `fetchContactUsernames` on baba hany →
-  no username set. Only read-only calls were tested live; `setUsername`,
-  `deleteUsername` and `setUsernamePin` change account state and were not
-  run.
+### Features
+- Added `Browsers.android` companion profile (upstream #2201) so sessions can present as Android, e.g. for receiving view-once media
 
-- **Channel statuses — receive and send** (`newsletter.status` event and `sock.sendChannelStatus()`)
+### Fixes
+- **Pairing code rejected by WhatsApp (key derivation)** — `derivePairingCodeKey` now uses PBKDF2-SHA256 with 131,072 iterations, matching WhatsApp's protocol; the old HKDF-derived key could never be decrypted by the phone, so every pairing code failed while QR worked
+- **Pairing request flow hardened** (upstream #2559) — `companion_hello` is now sent via `query()` so server rejections surface as real errors instead of a silently dead code; requests queue until `pair-device` is received; a second concurrent request is rejected; `creds.me` is only set after the server accepts; the `companion_platform_display` value is normalized to a WhatsApp-accepted browser/OS pair; pending requests are rejected if the connection closes mid-pairing
+- **Retry receipts now inject the E2E session bundle** (upstream #2507) — when a peer's retry receipt carries a key bundle, the session is injected before resending; registration-id mismatches and base-key collisions on repeated retries now delete the stale session; group/status resends embed the sender-key distribution message (SKDM) so recipients can decrypt
+- **Pre-key uploads deduplicated** — a re-issued `PreKeyLow` notification with the same stanza id no longer triggers a second concurrent pre-key upload (mirrors WA Web)
+- **No more retry receipts for undecryptable own messages** (upstream #2864) — echo messages from your other devices are acked instead of requested again, which previously made the server tear the stream down (fake 500 "bad session" closes)
+- **Top-level `<status>` stanzas are acked** (upstream #2866) — accounts receiving statuses as a `<status>` stanza no longer get their stream ended by the server ~50 minutes in
+- **Multi-file auth state is written atomically** (upstream #2855) — writes go to a temp file and are renamed over the target, so a crash mid-write can no longer corrupt `creds.json` and silently reset the session; existing file permissions are preserved
+- **Message stanza validation** — stanzas missing an `id` or `from` attribute now fail with a clear error instead of being decoded with undefined values
+- **Peer-routed self stanzas decode as `fromMe`** — history-sync / app-state stanzas routed from your own device (no `recipient` attribute) are marked `fromMe`, so self-only protocol message handlers run on them
 
-  Channel statuses are the temporary (24h) updates a channel admin posts from
-  the channel. They are **not** channel messages (`sock.sendMessage` to the
-  `@newsletter` JID) and **not** personal statuses (`sock.sendMessage` to
-  `status@broadcast`). They were previously invisible to this library: no
-  function, no event, no proto field, and no MEX query existed for them.
+# 1.5.2
 
-  #### Wire format (captured live 2026-11-09, Techword 401🦅)
+### Fixes
+- Newsletter/channel media upload now uses `/newsletter/newsletter-*` paths with `server_thumb_gen=1` so directPath is `/m1/` and images/videos appear in channels (was `/o1/` via `/mms/*`, ACK 479)
 
-  A channel status arrives as a top-level `<status>` stanza from the channel's
-  `@newsletter` JID — not as a `<message>`:
+# 1.5.1
 
-  ```xml
-  <status from="120363331321673219@newsletter" type="text"
-          id="3EB079CA1FB41899DF027B" t="1794223368" server_id="136">
-    <plaintext><!-- proto.Message bytes --></plaintext>
-  </status>
-  ```
+### Features
+- Chat helpers: `archiveChat`, `clearChat`, `deleteChat`, `pinChat`, `muteChat`, `markChatRead` (thin wrappers over `chatModify`)
+- Calls: `acceptCall`, `terminateCall` alongside existing `rejectCall`
+- `sendGroupStatus` alias for status/group story sends (same path as `sendStatusMention`)
 
-  The `<plaintext>` child holds a plain `proto.Message` (same encoding as a
-  newsletter message): a text status is an `extendedTextMessage` (text,
-  `backgroundArgb`, `font`), an image status an `imageMessage`, an audio
-  status an `audioMessage`; `messageContextInfo` carries a `messageSecret`.
-  Delivered statuses also carry `contextInfo.statusAttributions` with
-  `type: 9` (`NEWSLETTER_STATUS` — that value is not in `WAProto.proto` yet,
-  which only goes up to `LAYOUTS = 8`).
+### Updates
+- WA web version bumped to `[2, 3000, 1049110567]`
 
-  Sending mirrors the delivery format: a top-level `<status>` stanza **to**
-  the channel JID, same `<plaintext>` payload, id from
-  `generateMessageIDV2`. The server assigns `t` and `server_id`.
+# 1.5.0
 
-  #### Receive
+### Features
+- Meta AI (Hatch): `sendMetaAI(text, opts)` for 1:1 and group invoke with messageSecret, botMetadata, and `<bot>` persona node
+- `extractMetaAiText()`, `textFromRichResponse()`, `parseUnifiedResponseData()`, `decodeUnifiedResponseInPlace()` for Meta AI reply shapes
+- `decryptMsmsgBotMessage` / `decodeDecryptedMsmsgMessage` helpers for bot msmsg payloads
 
-  - New `ChannelStatus` type (`src/Types/ChannelStatus.ts`): `id`,
-    `channelJid`, `type`, `serverId`, `messageTimestamp`, `offline`, `text`,
-    `backgroundArgb`, `font`, `message`.
-  - New `decodeChannelStatus(node)` (`src/Socket/channelStatus.ts`) and new
-    `'newsletter.status'` event (`src/Types/Events.ts`), wired up in
-    `src/Socket/messages-recv.ts` via `ws.on('CB:status', ...)`. No ack is
-    sent — the socket delivers live and offline stanzas without it.
-  - The handler does not go through the offline processor (its `MessageType`
-    is only `'message' | 'call' | 'receipt' | 'notification'`).
-  - `proto.Message.decode` is used without `.toJSON()`: `toJSON()` turns the
-    font enum `0` into the string `'SYSTEM'`.
+### Fixes
+- `@bot` / Meta AI JIDs are enumerated as device 0 and included in Signal pre-key fetch so prompts encrypt and reach the bot
+- `isJidBot` now also matches `@bot` server JIDs
 
-  #### Send
+# 1.4.0 (2026-10-01)
 
-  ```ts
-  await sock.sendChannelStatus(channelJid, { text: 'Hello' }, { backgroundColor: '#ff0000', font: 2 })
-  await sock.sendChannelStatus(channelJid, { image: buffer, caption: 'Photo' })
-  await sock.sendChannelStatus(channelJid, { audio: buffer, mimetype: 'audio/ogg; codecs=opus', ptt: true })
-  ```
+### Features
+- Integrated advanced offline-resume controller from vansnowi/baileys for adaptive offline batch requests, proper drain finalization (complete vs degraded), and accurate receivedPendingNotifications signaling
+- Upgraded offline-node-processor with pending/processed/failed counters, waitForIdle, onStanzaProcessed, dispose, and more robust FIFO processing with compacting
+- Added `isSecret`, `protected`, and `me` options to `relayMessage` / `MessageRelayOptions` for recipient-only, primary-device-only, and exclude-linked-devices delivery modes (from vansnowi/baileys)
+- Added `useSqliteAuthState` (Node 22.5+ `node:sqlite`) with optional multi-file migration (from vansnowi/baileys)
+- Added persistent `history-chunk-queue` state machine for ordered history-sync apply + completion receipts (from vansnowi/baileys)
+- Added `richMenu` (quick-reply / carousel cards with optional image header and open-URL footer) and `sendHtml` (render raw HTML via rich response) from vansnowi/baileys
 
-  `sendChannelStatus(jid, content, options)` (`src/Socket/channelStatus.ts`,
-  wired into `src/Socket/messages-send.ts` next to `sendGroupStatus`) accepts
-  the same content shapes as `sendMessage`. Options: `backgroundColor` for
-  text statuses, `font` for text. Returns `{ id, channelJid, message }`.
+### Fixes
+- Fixed history sync / offline message receiver bugs: faster start after the bot has been offline for hours by coordinating offline batch refill with local queue drain and only flushing the event buffer after the server terminal and local processing complete
+- Offline drain timeout reports degraded status instead of falsely claiming full success
 
-  #### How to tell whether a post published
+### Notes
+- Added SocketConfig options: offlinePendingFlushTimeoutMs, offlineBatchSize, offlineRefillThreshold, ignoreOfflineMessages
+- connection.update now may include offlineDrainStatus: 'complete' | 'degraded'
+- `participant: { jid }` already existed; now pairs with isSecret/protected/me for fine-grained device targeting
 
-  The server's ack for the `<status>` stanza tells you:
+# 1.3.0 (2026-08-13)
 
-  - ack **with `server_id`** (and no `error`) — the status was published.
-    Proven live on Techword 401🦅, server ids 139–142, each then delivered
-    back to a follower socket as a `newsletter.status` event.
-  - ack **without `server_id`** (and no `error`) — the stanza was accepted
-    but the status was **not** published. Seen on a brand-new channel
-    created via `newsletterCreate` ("Baileys Test Channel",
-    `120363412722391397@newsletter`): four posts acked clean and never
-    appeared anywhere. A new channel created through the API apparently
-    does not have the server-gated channel-status feature enabled.
-  - ack with `error: '401'` — the sender is not an admin/owner of the
-    channel (only admins can post a channel status).
-  - ack with `error: '479'` — the stanza carried a client-set `t`
-    attribute; `t` must be left for the server to assign.
+### Fixes
+- Synced with upstream Baileys 7.0.0-rc14 to resolve the 405 disconnection issue: Windows client payload now reports `WIN_HYBRID` instead of the retired `WIN32` sub-platform, and the WA Web version was bumped to `2.3000.1043857760`
+- Switched the `libsignal` dependency from a git URL to the published npm package (`^6.0.0`), which should mean fewer install failures on hosts that can't clone from GitHub during install
+- Implemented `getSenderKeyDistributionMessage`, `hasSenderKey`, `getSessionInfo`, and `close()` on the signal repository — these were already declared in the types but never actually implemented
+- `decodeSyncdMutations` no longer aborts the entire app-state sync when it hits one corrupted or undecryptable record; it now skips just that record and keeps going, while still surfacing real missing-key errors so the retry flow can recover properly
+- Fixed a hardcoded MAC validation flag in the app-state patch decoder that was ignoring the caller's `validateMacs` setting
+- History-sync buffering now correctly merges and dedupes `pastParticipants` across chunks instead of dropping the field
+- Added automatic recovery for 463 (account-restriction) ack errors: the client now proactively re-issues privacy tokens instead of just logging a warning, and reachout-timelock ack errors now trigger a state refresh
+- Rebuilt mex/GQL notification handling (`NotificationUserReachoutTimelockUpdate`, `MessageCappingInfoNotification`, linked-profile LID mapping) and device-list notifications now update the device cache directly instead of only logging
 
-  A `<message>` stanza to the channel JID — even with a
-  `statusAttributions: [{ type: 9 }]` context — is accepted as a **regular
-  channel message** (ack class `message`, with a `server_id`), not a status.
-  A `<status>` stanza with the same attribution acks clean as a status.
+### Notes
+- Reviewed every file upstream changed in rc14, including the ones with very large raw diffs (messages-send.ts, messages-recv.ts, Message.ts). Most of that size turned out to be diff noise from this fork's own custom features (username API, WABuilder buttons, `toxicHandler`, `sendInteractive`) not existing upstream — none of that was touched
+- Did not port the retry-receipt session-bundle injection upstream added, since it would need to be woven into this fork's already more advanced auto-session-recreation logic in `sendMessagesAgain`, and I'd rather leave that working code alone than risk it without being able to run a build here
 
-  #### Tests
+# 1.2.4 (2026-08-13)
 
-  - `src/__tests__/Socket/channel-status.test.ts`: 5 tests — decode of a
-    text stanza, offline backlog marking, ignoring non-newsletter stanzas,
-    ignoring stanzas with no plaintext, and a send test asserting the stanza
-    shape and that it round-trips through the decoder.
-  - Live-tested on Techword 401🦅 (2026-11-09): text, coloured text
-    (`#ff0000`, font 2), image, and audio statuses all published
-    (server ids 139–142) and received by a follower socket.
+### Fixes
+- Synced with upstream Baileys 7.0.0-rc14 to resolve the 405 disconnection issue: Windows client payload now reports `WIN_HYBRID` instead of the retired `WIN32` sub-platform, and the WA Web version was bumped to `2.3000.1043857760`
+- This release intentionally stays scoped to the disconnect fix — upstream's broader rc14 changes (mex notification handling, LID mapping updates, and a libsignal dependency migration) touch code that overlaps with this fork's custom modules and are being reviewed separately before merging, so nothing else changed here
 
-- **Channel auto-react example** (`Example/channel-auto-react.ts`)
+# 1.2.0 (2026-07-08)
 
-  Follows a channel and reacts to each new post with a random emoji,
-  after a random delay of 45s–3min so reactions do not land instantly.
-  Uses the built-in `sock.newsletterFollow` and
-  `sock.newsletterReactMessage` (the reaction is a `<message
-  type="reaction">` IQ carrying the post's `server_id`). Run with the
-  channel JID as an argument — never hardcode a channel into a shared
-  script. Skips your own posts and posts without a `server_id`.
+### Features
+- Added a proper username API — `checkUsername`, `setUsername`, `deleteUsername`, `getMyUsername`, `setUsernamePin`, `findUserByUsername`, `fetchContactUsernames`, `checkUsernameMulti`, `getUsernameRecommendations`
+- Added `USyncPictureProtocol` and `USyncTextStatusProtocol` for fetching profile pictures and text statuses via USync
+- Added `AIRich`, `Button`, `ButtonV2`, `Carousel`, and `Toolkit` (`WABuilder` module) — rich message builders for interactive buttons, carousels, and Meta AI-style responses with inline citations, hyperlinks, LaTeX, code blocks, and tables
+- Added `sendInteractive` (also callable as `inappsignup` / `inapp_signup`) — sends interactive buttons, but automatically falls back to plain text when the bot's paired device is iOS
+- Added shorter import aliases: `AIRich` as `RichMessage` / `Rich` / `RichMsg` / `RichAI`, `Button` as `Buttons` / `Btns`, `ButtonV2` as `ButtonsV2` / `BtnsV2` / `NewButtons`
+- Added `host` option to `downloadContentFromMessage` for overriding the media host manually
+- Added `groupOnlineCount` to presence updates when WhatsApp includes it
+- Added `destroy()` on the event buffer, actually clearing timers and listeners on socket end (previously called but never implemented)
 
-### Fixed
-
-- **`getStatusCodeForMediaRetry` broke `npm run build`:** it indexed the
-  retry-status map with a plain `number`, which `tsc` rejects (TS7053).
-  The lookup is now typed to the map's keys; runtime behaviour is
-  unchanged.
-
-# 7.0.0-rc14 (2026-07-29)
+### Fixes
+- Confirmed protection against the message-spoofing/app-state-corruption issue from GHSA-qvv5-jq5g-4cgg (CVE-2026-48063) — spoofed history-sync, app-state-key-share, and placeholder-resend-response payloads not sent from your own account are dropped
+- `generateProfilePicture` now crops from the center instead of the top-left corner, so non-square photos no longer come out lopsided
+- App state sync no longer throws and kills the whole sync on a single bad patch or a hash mismatch — it now logs a warning and continues
+- LID mapping store rewritten to batch and coalesce concurrent lookups, plus a proper `close()`
+- Dropped spoofed "self-only" protocol messages (history sync notifications, app state key shares, etc.) that don't actually come from `fromMe`

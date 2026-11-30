@@ -9,10 +9,6 @@ export type SyncKeyAutoResolveDeps = {
 	logger?: Pick<ILogger, 'warn'>
 }
 
-// On connect, a session whose stored value for its current id is missing
-// asks the phone for it once, and the answer is stored by the normal
-// share handler, so later operations find it in the store. A failed ask
-// is not remembered, so the next connect tries again.
 export const makeSyncKeyAutoResolver = (deps: SyncKeyAutoResolveDeps) => {
 	const { authState, requestKey } = deps
 	const log = deps.logger ?? logger

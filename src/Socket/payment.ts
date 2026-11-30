@@ -17,7 +17,6 @@ export type PaymentDeps = {
 	meJid?: string
 }
 
-/** Currencies with no minor unit (0 decimals) or three decimals; everything else defaults to 2. */
 const CURRENCY_DECIMALS: Record<string, number> = {
 	JPY: 0,
 	KRW: 0,
@@ -38,7 +37,6 @@ const CURRENCY_DECIMALS: Record<string, number> = {
 
 const decimalsFor = (currency: string) => CURRENCY_DECIMALS[currency.toUpperCase()] ?? 2
 
-/** The app lets a payment request live for 7 days. */
 const PAYMENT_REQUEST_TTL_MS = 7 * 24 * 60 * 60 * 1000
 
 const toUnixSeconds = (value: Date | number | undefined, fallbackMs: number) => {
@@ -59,15 +57,6 @@ const send = async (jid: string, content: proto.IMessage, deps: PaymentDeps): Pr
 	return { message: wrapped }
 }
 
-/**
- * Request a payment — sends a `requestPaymentMessage` card with the amount,
- * currency and an optional note. The amount is given in the currency's
- * major units (500 = 500 KES); it is sent as `amount1000` (thousandths)
- * and as a `Money` value in the currency's minor units.
- *
- * This only sends the request message. Moving money still needs a payment
- * provider (WhatsApp Pay / UPI / M-Pesa); the library does not settle it.
- */
 export const requestPayment = async (
 	jid: string,
 	options: RequestPaymentOptions,
@@ -106,12 +95,6 @@ export const requestPayment = async (
 	)
 }
 
-/**
- * Mark a payment as sent against a request — a `sendPaymentMessage`
- * referencing the request's key. `transactionData` is the opaque data
- * from the payment provider; without a provider it is just a note that
- * the payment was made.
- */
 export const sendPayment = async (
 	jid: string,
 	options: SendPaymentOptions,
@@ -135,7 +118,6 @@ export const sendPayment = async (
 	)
 }
 
-/** Decline a payment request, referencing it by its message key. */
 export const declinePaymentRequest = async (
 	jid: string,
 	requestMessageKey: WAMessageKey,
@@ -148,7 +130,6 @@ export const declinePaymentRequest = async (
 	return send(jid, { declinePaymentRequestMessage: { key: requestMessageKey } }, deps)
 }
 
-/** Cancel your own payment request, referencing it by its message key. */
 export const cancelPaymentRequest = async (
 	jid: string,
 	requestMessageKey: WAMessageKey,
@@ -161,10 +142,6 @@ export const cancelPaymentRequest = async (
 	return send(jid, { cancelPaymentRequestMessage: { key: requestMessageKey } }, deps)
 }
 
-/**
- * Invite someone to a payment service — a `paymentInviteMessage` card.
- * serviceType: 1 = FBPAY, 2 = NOVI, 3 = UPI.
- */
 export const sendPaymentInvite = async (
 	jid: string,
 	options: PaymentInviteOptions = {},

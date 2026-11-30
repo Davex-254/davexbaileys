@@ -98,7 +98,6 @@ export class LIDMappingStore {
 			await this.keys.set({ 'lid-mapping': batchData })
 		}, 'lid-mapping')
 
-		// Update cache after successful DB write
 		for (const [pnUser, lidUser] of Object.entries(pairMap)) {
 			this.mappingCache.set(`pn:${pnUser}`, lidUser)
 			this.mappingCache.set(`lid:${lidUser}`, pnUser)
@@ -143,7 +142,6 @@ export class LIDMappingStore {
 				return false
 			}
 
-			// Push the PN device ID to the LID to maintain device separation
 			const pnDevice = decoded!.device !== undefined ? decoded!.device : 0
 			const deviceSpecificLid = `${normalizedLidUser}${!!pnDevice ? `:${pnDevice}` : ``}@${
 				decoded!.server === 'hosted' ? 'hosted.lid' : 'lid'
@@ -326,9 +324,6 @@ export class LIDMappingStore {
 		return Object.values(successfulPairs).length ? Object.values(successfulPairs) : null
 	}
 
-	/**
-	 * Close the cache and release resources
-	 */
 	close(): void {
 		this.mappingCache.clear()
 	}
