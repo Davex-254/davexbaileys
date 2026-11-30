@@ -298,20 +298,20 @@ The repository uses TypeScript, Jest, and the generated WAProto sources. `npm ru
 
 Open an issue in the [davexbaileys repository](https://github.com/Davex-254/davexbaileys/issues) with a minimal reproduction, Node.js version, package version, and relevant connection configuration.
 
-## Toxic Baileys feature guide
+## Extended Baileys feature guide
 
-> The original `davexbaileys` README above is retained. This appendix documents the imported Toxic Baileys source (upstream snapshot `` at commit `6e59fd1`). The source tree and exported types are authoritative: some older Davex-specific methods described above may not exist in the imported upstream code.
+> The original `davexbaileys` README above is retained. This appendix documents the current source. The source tree and exported types are authoritative: some older Davex-specific methods described above may not exist in the current source.
 
 ### Install and connect
 
-The imported package is named `toxic-baileys` (Node.js 20+):
+The current package is named `davexbaileys` (Node.js 20+):
 
 ```bash
-npm install toxic-baileys
+npm install davexbaileys
 ```
 
 ```js
-import makeWASocket, { useMultiFileAuthState, Browsers } from 'toxic-baileys'
+import makeWASocket, { useMultiFileAuthState, Browsers } from 'davexbaileys'
 import pino from 'pino'
 
 const { state, saveCreds } = await useMultiFileAuthState('./auth_info')
@@ -349,7 +349,7 @@ You can still manually follow or unfollow channels with `sock.newsletterFollow(j
 `startPairing` wraps the pairing-code flow and reports the code and resulting session ID through callbacks. Only one pairing per phone number can run at once:
 
 ```js
-import { startPairing, isPairingActive } from 'toxic-baileys'
+import { startPairing, isPairingActive } from 'davexbaileys'
 
 await startPairing('254712345678', {
   onCode: code => console.log('Pairing code:', code),
@@ -369,7 +369,7 @@ The helper also exports `buildSessionId(authDir)` and `isPairingActive(number)`.
 For one-file auth storage on Node.js 22.5+, use the built-in `node:sqlite` integration. The optional migration can import an existing multi-file session without re-pairing; protect session files and any encryption passphrase as credentials.
 
 ```js
-import makeWASocket, { useSqliteAuthState } from 'toxic-baileys'
+import makeWASocket, { useSqliteAuthState } from 'davexbaileys'
 
 const { state, saveCreds } = await useSqliteAuthState('./auth_info/auth.db', {
   maxPreKeys: 100,
@@ -420,7 +420,7 @@ await sock.setChatWallpaper(chatJid, { url: 'https://example.com/wallpaper.jpg' 
 `handleViewOnce` listens for incoming view-once media, downloads it when possible, and can attempt recovery from a sender copy when WhatsApp provides one. It does not guarantee recovery in every case.
 
 ```js
-import { handleViewOnce } from 'toxic-baileys'
+import { handleViewOnce } from 'davexbaileys'
 
 const handler = handleViewOnce(sock, {
   onViewOnce: async ({ buffer, type, sender, chatJid, via }) => {
@@ -440,7 +440,7 @@ The handler can also return cached sender copies with `getSenderCopy` and `downl
 USync supports structured queries for device, contact, status, username, profile-picture, disappearing-mode, and LID data. Build a query with the exported `USyncQuery` and `USyncUser` classes:
 
 ```js
-import { USyncQuery, USyncUser } from 'toxic-baileys'
+import { USyncQuery, USyncUser } from 'davexbaileys'
 
 const query = new USyncQuery()
   .withContext('interactive')
