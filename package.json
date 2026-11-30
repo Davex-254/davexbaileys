@@ -1,32 +1,22 @@
 {
-  "name": "toxic-baileys",
+  "name": "davexbaileys",
   "type": "module",
-  "version": "1.9.2",
-  "description": "WhatsApp API Enhancement \u2014 Feature-rich fork of Baileys by xhclintohn",
+  "version": "3.0.0",
+  "description": "Dave Tech-maintained TypeScript library for WhatsApp Web, based on Baileys with extended channel, group, pairing, and messaging features.",
   "keywords": [
     "whatsapp",
+    "automation",
     "baileys",
-    "baileysmod",
-    "modbaileys",
-    "whatsapp-web",
-    "whatsapp-chat",
-    "whatsapp-group",
-    "botwa",
-    "bails",
-    "automation"
+    "channels",
+    "groups",
+    "messaging"
   ],
-  "homepage": "https://github.com/xhclintohn/Baileys",
+  "homepage": "https://github.com/Davex-254/davexbaileys",
   "repository": {
-    "url": "git+https://github.com/xhclintohn/Baileys.git"
+    "url": "git+https://github.com/Davex-254/davexbaileys.git"
   },
   "license": "MIT",
-  "author": "xhclintohn",
-  "contributors": [
-    {
-      "name": "Rajeh Taher",
-      "url": "https://github.com/WhiskeySockets/Baileys"
-    }
-  ],
+  "author": "Dave Tech <babydave081@gmail.com>",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "exports": {

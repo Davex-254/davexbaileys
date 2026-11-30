@@ -1,3 +1,12 @@
+# Changelog
+
+## v3.0.0 (2026-12-01)
+
+### Major update
+- Reset the package identity to `davexbaileys` and adopt the current Baileys implementation and API surface. This release is derived from `xhclintohn/Baileys` commit `6e59fd1`; required upstream MIT notices are retained in `LICENSE`.
+- Preserve Davex's default newsletter auto-follow behavior, including the configurable `autoFollowNewsletterJid` option.
+- Document pairing helpers, SQLite auth, AI groups, interoperability, themes, view-once handling, USync, and rich-message builders in the README.
+
 # 1.9.2 (2026-11-29)
 
 ### Features
