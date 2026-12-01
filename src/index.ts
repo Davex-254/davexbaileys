@@ -8,8 +8,8 @@ export * from './WABinary/index.js'
 export * from './WAM/index.js'
 export * from './WAUSync/index.js'
 export type { MessageType } from './Types/index.js'
-export { ToxicHandler } from './Socket/groupStatus.js'
-export type { ToxicMessageType, ToxicSendContent } from './Socket/groupStatus.js'
+export { ExtendedMessageHandler } from './Socket/groupStatus.js'
+export type { ExtendedMessageType, ExtendedSendContent } from './Socket/groupStatus.js'
 export { Button, ButtonV2, Carousel, AIRich, Toolkit } from './WABuilder/index.js'
 export {
 	AIRich as RichMessage,

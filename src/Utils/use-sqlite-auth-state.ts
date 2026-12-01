@@ -15,7 +15,13 @@ export type SqliteAuthStateOptions = {
 	encryptionKey?: string | Buffer
 }
 
-const normalizeEncryptionKey = (encryptionKey?: string | Buffer): Buffer | undefined => {
+const encryptionPassphraseSalt = 'davexbaileys-sqlite-auth'
+const legacyEncryptionPassphraseSalt = Buffer.from('dG94aWMtYmFpbGV5cy1zcWxpdGUtYXV0aA==', 'base64')
+
+const normalizeEncryptionKey = (
+	encryptionKey?: string | Buffer,
+	salt: string | Buffer = encryptionPassphraseSalt
+): Buffer | undefined => {
 	if (encryptionKey === undefined || encryptionKey === null) {
 		return undefined
 	}
@@ -34,7 +40,7 @@ const normalizeEncryptionKey = (encryptionKey?: string | Buffer): Buffer | undef
 			return Buffer.from(trimmed, 'hex')
 		}
 
-		return scryptSync(trimmed, 'toxic-baileys-sqlite-auth', 32)
+		return scryptSync(trimmed, salt, 32)
 	}
 
 	throw new Error('encryptionKey must be a 32-byte Buffer or a passphrase string')
@@ -55,12 +61,17 @@ export const useSqliteAuthState = async (
 		fileName = 'auth.db',
 		migrateFromFolder,
 		logger,
-		maxPreKeys = 100,
-		compactThresholdBytes = 3 * 1024 * 1024,
-		encryptionKey
-	} = options
+			maxPreKeys = 100,
+			compactThresholdBytes = 3 * 1024 * 1024,
+			encryptionKey
+		} = options
 	const dbPath = /\.(db|sqlite|sqlite3)$/i.test(pathOrFolder) ? pathOrFolder : join(pathOrFolder, fileName)
 	const masterKey = normalizeEncryptionKey(encryptionKey)
+	const needsLegacyPassphraseKey =
+		typeof encryptionKey === 'string' && !/^[0-9a-fA-F]{64}$/.test(encryptionKey.trim())
+	const legacyMasterKey = needsLegacyPassphraseKey
+		? normalizeEncryptionKey(encryptionKey, legacyEncryptionPassphraseSalt)
+		: undefined
 
 	const bufReplacer = (_: string, value: any) => {
 		if (Buffer.isBuffer(value) || value instanceof Uint8Array || value?.type === 'Buffer') {
@@ -116,12 +127,21 @@ export const useSqliteAuthState = async (
 				)
 			}
 
-			const iv = buf.subarray(1, 13)
-			const tag = buf.subarray(13, 29)
-			const decipher = createDecipheriv('aes-256-gcm', masterKey, iv)
-			decipher.setAuthTag(tag)
-			const plain = Buffer.concat([decipher.update(buf.subarray(29)), decipher.final()])
-			return decodePlain(plain)
+			const decryptWithKey = (key: Buffer) => {
+				const iv = buf.subarray(1, 13)
+				const tag = buf.subarray(13, 29)
+				const decipher = createDecipheriv('aes-256-gcm', key, iv)
+				decipher.setAuthTag(tag)
+				const plain = Buffer.concat([decipher.update(buf.subarray(29)), decipher.final()])
+				return decodePlain(plain)
+			}
+
+			try {
+				return decryptWithKey(masterKey)
+			} catch (err) {
+				if (!legacyMasterKey) throw err
+				return decryptWithKey(legacyMasterKey)
+			}
 		}
 
 		return decodePlain(buf)

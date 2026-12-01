@@ -48,7 +48,7 @@ export declare const makeMessagesRecvSocket: (config: SocketConfig) => {
     setChatWallpaper: (jid: string, image: Buffer | {
         url: string;
     } | proto.Message.IChatCustomImageWallpaper, options?: import("../Types").ChatWallpaperOptions & MessageRelayOptions) => Promise<string>;
-    toxicHandler: import("./groupStatus.js").ToxicHandler;
+    extendedMessageHandler: import("./groupStatus.js").ExtendedMessageHandler;
     userDevicesCache: import("../Types").PossiblyExtendedCacheStore | NodeCache<JidWithDevice[]>;
     devicesMutex: {
         mutex<T>(code: () => Promise<T> | T): Promise<T>;

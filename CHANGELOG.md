@@ -6,6 +6,7 @@
 - Reset the package identity to `davexbaileys` and adopt the current Baileys implementation and API surface. This release is derived from `xhclintohn/Baileys` commit `6e59fd1`; required upstream MIT notices are retained in `LICENSE`.
 - Preserve Davex's default newsletter auto-follow behavior, including the configurable `autoFollowNewsletterJid` option.
 - Document pairing helpers, SQLite auth, AI groups, interoperability, themes, view-once handling, USync, and rich-message builders in the README.
+- Rename the extended message-handler API and socket property to neutral identifiers; consumers using the prior handler exports should update their imports. Existing passphrase-encrypted SQLite sessions remain readable.
 
 # 1.9.2 (2026-11-29)
 
@@ -202,7 +203,7 @@
 - Rebuilt mex/GQL notification handling (`NotificationUserReachoutTimelockUpdate`, `MessageCappingInfoNotification`, linked-profile LID mapping) and device-list notifications now update the device cache directly instead of only logging
 
 ### Notes
-- Reviewed every file upstream changed in rc14, including the ones with very large raw diffs (messages-send.ts, messages-recv.ts, Message.ts). Most of that size turned out to be diff noise from this fork's own custom features (username API, WABuilder buttons, `toxicHandler`, `sendInteractive`) not existing upstream — none of that was touched
+- Reviewed every file upstream changed in rc14, including the ones with very large raw diffs (messages-send.ts, messages-recv.ts, Message.ts). Most of that size turned out to be diff noise from this fork's own custom features (username API, WABuilder buttons, extended message handlers, `sendInteractive`) not existing upstream — none of that was touched
 - Did not port the retry-receipt session-bundle injection upstream added, since it would need to be woven into this fork's already more advanced auto-session-recreation logic in `sendMessagesAgain`, and I'd rather leave that working code alone than risk it without being able to run a build here
 
 # 1.2.4 (2026-08-13)
