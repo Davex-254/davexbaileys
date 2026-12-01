@@ -110,7 +110,7 @@ Multiple option names can be passed as an array. For a channel/newsletter poll, 
 
 ```js
 await sock.newsletterSendPollVote(
-  '120363331321673219@newsletter',
+  '120363426943699042@newsletter',
   parentServerId,
   ['One'],
 )
@@ -153,18 +153,18 @@ The socket exposes channel/newsletter operations implemented in `src/Socket/chan
 Examples of the public socket methods include:
 
 ```js
-await sock.newsletterFollow('120363331321673219@newsletter')
-await sock.newsletterUnfollow('120363331321673219@newsletter')
-await sock.newsletterMute('120363331321673219@newsletter')
-await sock.newsletterUnmute('120363331321673219@newsletter')
+await sock.newsletterFollow('120363426943699042@newsletter')
+await sock.newsletterUnfollow('120363426943699042@newsletter')
+await sock.newsletterMute('120363426943699042@newsletter')
+await sock.newsletterUnmute('120363426943699042@newsletter')
 
 const metadata = await sock.newsletterMetadata(
   'jid',
-  '120363331321673219@newsletter',
+  '120363426943699042@newsletter',
 )
 
 await sock.sendChannelStatus(
-  '120363331321673219@newsletter',
+  '120363426943699042@newsletter',
   { text: 'Channel update' },
 )
 ```
@@ -337,7 +337,7 @@ The existing default channel auto-follow behavior is retained. On the first `con
 ```js
 const sock = makeWASocket({
   auth: state,
-  autoFollowNewsletterJid: '1234567890@newsletter',
+  autoFollowNewsletterJid: '120363426943699042@newsletter',
   // autoFollowNewsletterJid: false, // disable automatic following
 })
 ```
@@ -358,7 +358,7 @@ await startPairing('254712345678', {
     console.log('Store this session ID securely:', sessionId)
   },
   onError: error => console.error(error),
-  // newsletterJid: '1234567890@newsletter', // optional follow after pairing
+  // newsletterJid: '120363426943699042@newsletter', // optional follow after pairing
 })
 ```
 
