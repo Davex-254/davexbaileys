@@ -20,10 +20,10 @@ npm install davexbaileys
 To install the current published version explicitly:
 
 ```bash
-npm install davexbaileys@2.5.26
+npm install davexbaileys@2.5.27
 ```
 
-The repository package version is currently being prepared as `2.5.27`.
+The repository package version is currently being prepared as `2.5.28`.
 
 ## Quick start
 
