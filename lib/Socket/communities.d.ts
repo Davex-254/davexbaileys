@@ -106,7 +106,7 @@ export declare const makeCommunitiesSocket: (config: SocketConfig) => {
     setChatWallpaper: (jid: string, image: Buffer | {
         url: string;
     } | proto.Message.IChatCustomImageWallpaper, options?: import("../Types").ChatWallpaperOptions & import("../Types").MessageRelayOptions) => Promise<string>;
-    toxicHandler: import("./groupStatus.js").ToxicHandler;
+    extendedMessageHandler: import("./groupStatus.js").ExtendedMessageHandler;
     userDevicesCache: import("../Types").PossiblyExtendedCacheStore | import("@cacheable/node-cache").NodeCache<import("../WABinary").JidWithDevice[]>;
     devicesMutex: {
         mutex<T>(code: () => Promise<T> | T): Promise<T>;

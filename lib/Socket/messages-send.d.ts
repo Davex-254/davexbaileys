@@ -8,7 +8,7 @@ import { type SpamReportOptions } from '../Types/Report.js';
 import { type BinaryNode, type JidWithDevice } from '../WABinary/index.js';
 import { USyncQuery } from '../WAUSync/index.js';
 import { type ChannelStatusOptions } from './channelStatus.js';
-import { ToxicHandler, type GroupStatusOptions } from './groupStatus.js';
+import { ExtendedMessageHandler, type GroupStatusOptions } from './groupStatus.js';
 export declare const makeMessagesSocket: (config: SocketConfig) => {
     issuePrivacyTokens: (jids: string[], timestamp?: number) => Promise<any>;
     assertSessions: (jids: string[], force?: boolean) => Promise<boolean>;
@@ -45,7 +45,7 @@ export declare const makeMessagesSocket: (config: SocketConfig) => {
     setChatWallpaper: (jid: string, image: Buffer | {
         url: string;
     } | proto.Message.IChatCustomImageWallpaper, options?: ChatWallpaperOptions & MessageRelayOptions) => Promise<string>;
-    toxicHandler: ToxicHandler;
+    extendedMessageHandler: ExtendedMessageHandler;
     userDevicesCache: import("../Types").PossiblyExtendedCacheStore | NodeCache<JidWithDevice[]>;
     devicesMutex: {
         mutex<T>(code: () => Promise<T> | T): Promise<T>;

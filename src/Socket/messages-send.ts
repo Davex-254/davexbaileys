@@ -108,7 +108,7 @@ import {
 } from './payment.js'
 import { sendStickerPack } from './stickerPack.js'
 import { makeUsernameSocket } from './username'
-import { ToxicHandler, type GroupStatusOptions, sendGroupStatus, deleteGroupStatus } from './groupStatus.js'
+import { ExtendedMessageHandler, type GroupStatusOptions, sendGroupStatus, deleteGroupStatus } from './groupStatus.js'
 
 export const makeMessagesSocket = (config: SocketConfig) => {
         const {
@@ -1487,7 +1487,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
 
         const waUploadToServer = getWAUploadToServer(config, refreshMediaConn)
 
-        const toxicHandler = new ToxicHandler(
+        const extendedMessageHandler = new ExtendedMessageHandler(
                 waUploadToServer,
                 relayMessage,
                 config as any,
@@ -1520,7 +1520,7 @@ export const makeMessagesSocket = (config: SocketConfig) => {
                 }
 
                 const { title = 'Bot', subtitle = '', footer = 'In-app signup', buttonName = 'inapp_signup', quoted } = options
-                const interactiveContent = await toxicHandler.handleInteractiveButtons(
+                const interactiveContent = await extendedMessageHandler.handleInteractiveButtons(
                         {
                                 text,
                                 title,
@@ -2109,11 +2109,11 @@ export const makeMessagesSocket = (config: SocketConfig) => {
                 setChatThemeColor,
                 clearChatTheme,
                 setChatWallpaper,
-                toxicHandler,
+                extendedMessageHandler,
                 userDevicesCache,
                 devicesMutex,
                 sendStatusMention: async (content: Record<string, any>, jids: string[] = []) => {
-                        return toxicHandler.sendStatusWhatsApp(content, jids)
+                        return extendedMessageHandler.sendStatusWhatsApp(content, jids)
                 },
                 sendGroupStatus: (jid: string, content: AnyMessageContent, options: GroupStatusOptions = {}) =>
                         sendGroupStatus(
@@ -2253,41 +2253,41 @@ export const makeMessagesSocket = (config: SocketConfig) => {
                                 await groupToggleEphemeral(jid, value)
                         } else {
                                 const { quoted } = options as any
-                                const toxicType = toxicHandler.detectType(content as any)
-                                if (toxicType) {
-                                        switch (toxicType) {
+                                const extendedMessageType = extendedMessageHandler.detectType(content as any)
+                                if (extendedMessageType) {
+                                        switch (extendedMessageType) {
                                                 case 'PAYMENT': {
-                                                        const paymentContent = await toxicHandler.handlePayment(content as any, quoted)
+                                                        const paymentContent = await extendedMessageHandler.handlePayment(content as any, quoted)
                                                         return relayMessage(jid, paymentContent, {
                                                                 messageId: generateMessageIDV2(sock.user?.id)
                                                         })
                                                 }
                                                 case 'PRODUCT': {
-                                                        const productContent = await toxicHandler.handleProduct(content as any, jid, quoted)
+                                                        const productContent = await extendedMessageHandler.handleProduct(content as any, jid, quoted)
                                                         const productMsg = await generateWAMessageFromContent(jid, productContent, { quoted } as any)
                                                         await relayMessage(jid, productMsg.message!, { messageId: productMsg.key.id! })
                                                         return productMsg
                                                 }
                                                 case 'INTERACTIVE': {
-                                                        const interactiveContent = await toxicHandler.handleInteractive(content as any, jid, quoted)
+                                                        const interactiveContent = await extendedMessageHandler.handleInteractive(content as any, jid, quoted)
                                                         const interactiveMsg = await generateWAMessageFromContent(jid, interactiveContent, { quoted, userJid } as any)
                                                         await relayMessage(jid, interactiveMsg.message!, { messageId: interactiveMsg.key.id! })
                                                         return interactiveMsg
                                                 }
                                                 case 'INTERACTIVE_BUTTONS': {
-                                                        const interactiveBtnContent = await toxicHandler.handleInteractiveButtons(content as any, jid, quoted)
+                                                        const interactiveBtnContent = await extendedMessageHandler.handleInteractiveButtons(content as any, jid, quoted)
                                                         const interactiveBtnMsg = await generateWAMessageFromContent(jid, interactiveBtnContent, { quoted, userJid } as any)
                                                         await relayMessage(jid, interactiveBtnMsg.message!, { messageId: interactiveBtnMsg.key.id! })
                                                         return interactiveBtnMsg
                                                 }
                                                 case 'ALBUM':
-                                                        return toxicHandler.handleAlbum(content as any, jid, quoted)
+                                                        return extendedMessageHandler.handleAlbum(content as any, jid, quoted)
                                                 case 'EVENT':
-                                                        return toxicHandler.handleEvent(content as any, jid, quoted)
+                                                        return extendedMessageHandler.handleEvent(content as any, jid, quoted)
                                                 case 'POLL_RESULT':
-                                                        return toxicHandler.handlePollResult(content as any, jid, quoted)
+                                                        return extendedMessageHandler.handlePollResult(content as any, jid, quoted)
                                                 case 'GROUP_STORY':
-                                                        return toxicHandler.handleGroupStory(content as any, jid, quoted)
+                                                        return extendedMessageHandler.handleGroupStory(content as any, jid, quoted)
                                         }
                                 }
 

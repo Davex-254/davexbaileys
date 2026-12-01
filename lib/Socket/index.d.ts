@@ -200,7 +200,7 @@ declare const makeWASocket: (config: UserFacingSocketConfig) => {
     setChatWallpaper: (jid: string, image: Buffer | {
         url: string;
     } | import("..").proto.Message.IChatCustomImageWallpaper, options?: import("..").ChatWallpaperOptions & import("..").MessageRelayOptions) => Promise<string>;
-    toxicHandler: import("./groupStatus").ToxicHandler;
+    extendedMessageHandler: import("./groupStatus").ExtendedMessageHandler;
     userDevicesCache: import("..").PossiblyExtendedCacheStore | import("@cacheable/node-cache").NodeCache<import("..").JidWithDevice[]>;
     devicesMutex: {
         mutex<T>(code: () => Promise<T> | T): Promise<T>;

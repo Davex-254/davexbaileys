@@ -59,7 +59,7 @@ export const startPairing = async (number: string, options: PairingOptions = {})
 	}
 	activePairs.add(number)
 
-	const authDir = options.authDir || join(tmpdir(), 'toxic-pair-' + makeid(8))
+	const authDir = options.authDir || join(tmpdir(), 'davexbaileys-pair-' + makeid(8))
 	const ownsAuthDir = !options.authDir
 	let sock: WASocket | null = null
 	let finished = false

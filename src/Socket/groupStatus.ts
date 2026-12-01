@@ -18,7 +18,7 @@ import type { WAMessage, AnyMessageContent } from '../Types/index.js'
 import type { SocketConfig } from '../Types/Socket.js'
 
 
-export type ToxicMessageType =
+export type ExtendedMessageType =
         | 'PAYMENT'
         | 'PRODUCT'
         | 'INTERACTIVE'
@@ -28,9 +28,9 @@ export type ToxicMessageType =
         | 'POLL_RESULT'
         | 'GROUP_STORY'
 
-export type ToxicSendContent = Record<string, any>
+export type ExtendedSendContent = Record<string, any>
 
-export class ToxicHandler {
+export class ExtendedMessageHandler {
         private relayMessage: Function
         private waUploadToServer: WAMediaUploadFunction
         private config: SocketConfig & { logger: ILogger }
@@ -48,7 +48,7 @@ export class ToxicHandler {
                 this.sock = sock
         }
 
-        detectType(content: ToxicSendContent): ToxicMessageType | null {
+        detectType(content: ExtendedSendContent): ExtendedMessageType | null {
                 if (content.requestPaymentMessage) return 'PAYMENT'
                 if (content.productMessage) return 'PRODUCT'
                 if (content.interactiveButtons) return 'INTERACTIVE_BUTTONS'
@@ -60,7 +60,7 @@ export class ToxicHandler {
                 return null
         }
 
-        async handlePayment(content: ToxicSendContent, quoted?: WAMessage): Promise<proto.IMessage> {
+        async handlePayment(content: ExtendedSendContent, quoted?: WAMessage): Promise<proto.IMessage> {
                 const data = content.requestPaymentMessage
                 let notes: proto.IMessage = {}
 
@@ -103,7 +103,7 @@ export class ToxicHandler {
                 }
         }
 
-        async handleProduct(content: ToxicSendContent, jid: string, quoted?: WAMessage): Promise<proto.IMessage> {
+        async handleProduct(content: ExtendedSendContent, jid: string, quoted?: WAMessage): Promise<proto.IMessage> {
                 const {
                         title,
                         description,
@@ -159,7 +159,7 @@ export class ToxicHandler {
                 }
         }
 
-        async handleInteractiveButtons(content: ToxicSendContent, _jid: string, _quoted?: WAMessage): Promise<proto.IMessage> {
+        async handleInteractiveButtons(content: ExtendedSendContent, _jid: string, _quoted?: WAMessage): Promise<proto.IMessage> {
                 const {
                         text,
                         caption,
@@ -270,7 +270,7 @@ export class ToxicHandler {
                 }
         }
 
-        async handleInteractive(content: ToxicSendContent, jid: string, quoted?: WAMessage): Promise<proto.IMessage> {
+        async handleInteractive(content: ExtendedSendContent, jid: string, quoted?: WAMessage): Promise<proto.IMessage> {
                 const {
                         title,
                         body,
@@ -383,8 +383,8 @@ export class ToxicHandler {
                 return { interactiveMessage }
         }
 
-        async handleAlbum(content: ToxicSendContent, jid: string, quoted?: WAMessage): Promise<WAMessage> {
-                const array: ToxicSendContent[] = content.albumMessage || (content as any).album
+        async handleAlbum(content: ExtendedSendContent, jid: string, quoted?: WAMessage): Promise<WAMessage> {
+                const array: ExtendedSendContent[] = content.albumMessage || (content as any).album
                 const ctxInfo = (content as any).contextInfo || {}
                 const userJid = jidNormalizedUser(this.sock.authState?.creds?.me?.id || '')
                 const album = await generateWAMessageFromContent(
@@ -426,7 +426,7 @@ export class ToxicHandler {
                 return album
         }
 
-        async handleEvent(content: ToxicSendContent, jid: string, quoted?: WAMessage): Promise<WAMessage> {
+        async handleEvent(content: ExtendedSendContent, jid: string, quoted?: WAMessage): Promise<WAMessage> {
                 const eventData = content.eventMessage
 
                 const msg = await generateWAMessageFromContent(
@@ -480,7 +480,7 @@ export class ToxicHandler {
                 return msg
         }
 
-        async handlePollResult(content: ToxicSendContent, jid: string, quoted?: WAMessage): Promise<WAMessage> {
+        async handlePollResult(content: ExtendedSendContent, jid: string, quoted?: WAMessage): Promise<WAMessage> {
                 const pollData = content.pollResultMessage
 
                 const msg = await generateWAMessageFromContent(
@@ -507,7 +507,7 @@ export class ToxicHandler {
                 return msg
         }
 
-        async handleGroupStory(content: ToxicSendContent, jid: string, quoted?: WAMessage): Promise<WAMessage> {
+        async handleGroupStory(content: ExtendedSendContent, jid: string, quoted?: WAMessage): Promise<WAMessage> {
                 const storyData = content.groupStatusMessage
                 let waMsgContent: any
 
@@ -528,7 +528,7 @@ export class ToxicHandler {
                 return this.relayMessage(jid, msgPayload, { messageId: generateMessageID() }) as Promise<WAMessage>
         }
 
-        async sendStatusWhatsApp(content: ToxicSendContent, jids: string[] = []): Promise<WAMessage> {
+        async sendStatusWhatsApp(content: ExtendedSendContent, jids: string[] = []): Promise<WAMessage> {
                 const userJid = jidNormalizedUser(this.sock.authState.creds.me.id)
                 const allUsers = new Set<string>([userJid])
 
