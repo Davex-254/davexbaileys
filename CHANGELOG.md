@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased (planned package version: 3.0.0)
+## Unreleased (planned package version: 2.5.28)
 
-Latest published npm version: `2.5.27` (published 2026-11-27). Version `3.0.0` has not been published.
+Latest published npm version: `2.5.27` (published 2026-11-27). Version `2.5.28` has not been published.
 
 ### Major update
 - Reset the package identity to `davexbaileys` and adopt the current Baileys implementation and API surface. This release is derived from `xhclintohn/Baileys` commit `6e59fd1`; required upstream MIT notices are retained in `LICENSE`.
