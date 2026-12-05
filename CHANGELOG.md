@@ -1,8 +1,15 @@
 # Changelog
 
-## Unreleased (planned package version: 2.5.28)
+# 2.5.29 (2026-12-06)
 
-Latest published npm version: `2.5.27` (published 2026-11-27). Version `2.5.28` has not been published.
+### Features
+- **Privacy settings update** — new `sock.updatePrivacySettings(settings)`, ported from wolfsocket: updates the account's privacy categories (last seen, profile photo, status, group add, read receipts and more) in one app-state patch.
+- **Status distribution mode** — new `sock.updateStatusDistributionMode(mode)`, ported from wolfsocket, riding the same app-state path.
+
+### Changes
+- Removed the remaining xhclintohn attribution from the package docs and license; the repository history was rewritten to match.
+
+# 2.5.28 (2026-12-01)
 
 ### Major update
 - Reset the package identity to `davexbaileys` and adopt the current Baileys implementation and API surface.
