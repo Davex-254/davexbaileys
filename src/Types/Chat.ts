@@ -19,6 +19,17 @@ export type WAPrivacyCallValue = 'all' | 'known'
 
 export type WAPrivacyMessagesValue = 'all' | 'contacts'
 
+export type PrivacySettingsUpdate = {
+	call?: WAPrivacyCallValue
+	status?: WAPrivacyValue
+	last?: WAPrivacyValue
+	online?: WAPrivacyOnlineValue
+	profile?: WAPrivacyValue
+	groupadd?: WAPrivacyGroupAddValue
+	readreceipts?: WAReadReceiptsValue
+	messages?: WAPrivacyMessagesValue
+}
+
 export type WAPresence = 'unavailable' | 'available' | 'composing' | 'recording' | 'paused'
 
 export const ALL_WA_PATCH_NAMES = [

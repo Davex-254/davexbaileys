@@ -12,6 +12,16 @@ export type WAPrivacyGroupAddValue = 'all' | 'contacts' | 'contact_blacklist';
 export type WAReadReceiptsValue = 'all' | 'none';
 export type WAPrivacyCallValue = 'all' | 'known';
 export type WAPrivacyMessagesValue = 'all' | 'contacts';
+export type PrivacySettingsUpdate = {
+    call?: WAPrivacyCallValue;
+    status?: WAPrivacyValue;
+    last?: WAPrivacyValue;
+    online?: WAPrivacyOnlineValue;
+    profile?: WAPrivacyValue;
+    groupadd?: WAPrivacyGroupAddValue;
+    readreceipts?: WAReadReceiptsValue;
+    messages?: WAPrivacyMessagesValue;
+};
 export type WAPresence = 'unavailable' | 'available' | 'composing' | 'recording' | 'paused';
 export declare const ALL_WA_PATCH_NAMES: readonly ["critical_block", "critical_unblock_low", "regular_high", "regular_low", "regular"];
 export type WAPatchName = (typeof ALL_WA_PATCH_NAMES)[number];
