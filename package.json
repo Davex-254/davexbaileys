@@ -1,7 +1,7 @@
 {
   "name": "davexbaileys",
   "type": "module",
-  "version": "2.5.28",
+  "version": "2.5.29",
   "description": "Dave Tech-maintained TypeScript library for WhatsApp Web, based on Baileys with extended channel, group, pairing, and messaging features.",
   "keywords": [
     "whatsapp",
