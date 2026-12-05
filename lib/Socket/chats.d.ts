@@ -1,12 +1,30 @@
 import { Boom } from '@hapi/boom';
 import { proto } from '../../WAProto/index.js';
-import type { BotListInfo, ChatModification, MessageUpsertType, SocketConfig, WABusinessProfile, WAMediaUpload, WAMessage, WAMessageKey, WAPatchCreate, WAPresence, WAPrivacyCallValue, WAPrivacyGroupAddValue, WAPrivacyMessagesValue, WAPrivacyOnlineValue, WAPrivacyValue, WAReadReceiptsValue } from '../Types/index.js';
+import type { BotListInfo, ChatModification, MessageUpsertType, SocketConfig, WABusinessProfile, WAMediaUpload, WAMessage, WAMessageKey, PrivacySettingsUpdate, WAPatchCreate, WAPresence, WAPrivacyCallValue, WAPrivacyGroupAddValue, WAPrivacyMessagesValue, WAPrivacyOnlineValue, WAPrivacyValue, WAReadReceiptsValue } from '../Types/index.js';
 import type { QuickReplyAction } from '../Types/Bussines.js';
 import type { LabelActionBody } from '../Types/Label.js';
 import { type ProfilePictureOptions } from '../Utils/index.js';
 import { type BinaryNode } from '../WABinary/index.js';
 import { USyncQuery } from '../WAUSync/index.js';
 export declare const buildProfilePictureQueryContent: (type: "preview" | "image", tcTokenContent?: BinaryNode[]) => BinaryNode[];
+/**
+ * Change several privacy settings at once, as a list of
+ * (category, value) pairs built from a PrivacySettingsUpdate.
+ * Exported for testing; the socket wrapper is updatePrivacySettings.
+ */
+export declare const privacySettingsToCategories: (settings: PrivacySettingsUpdate) => {
+    name: string;
+    value: string;
+}[];
+/**
+ * Build the patch that changes the default audience for new
+ * statuses. Mode 2 shares with contacts, mode 3 shares with
+ * close friends only. ALLOW_LIST (0) and DENY_LIST (1) take the
+ * JIDs the list applies to in `userJids`.
+ * Exported for testing; the socket wrapper is
+ * updateStatusDistributionMode.
+ */
+export declare const statusDistributionModePatch: (mode: proto.SyncActionValue.StatusPrivacyAction.StatusDistributionMode, userJids?: string[]) => WAPatchCreate;
 export declare const makeChatsSocket: (config: SocketConfig) => {
     serverProps: {
         privacyTokenOn1to1: boolean;
@@ -55,6 +73,8 @@ export declare const makeChatsSocket: (config: SocketConfig) => {
     updateStatusPrivacy: (value: WAPrivacyValue) => Promise<void>;
     updateReadReceiptsPrivacy: (value: WAReadReceiptsValue) => Promise<void>;
     updateGroupsAddPrivacy: (value: WAPrivacyGroupAddValue) => Promise<void>;
+    updatePrivacySettings: (settings: PrivacySettingsUpdate) => Promise<void>;
+    updateStatusDistributionMode: (mode: proto.SyncActionValue.StatusPrivacyAction.StatusDistributionMode, userJids?: string[]) => Promise<void>;
     updateDefaultDisappearingMode: (duration: number) => Promise<void>;
     getBusinessProfile: (jid: string) => Promise<WABusinessProfile | void>;
     resyncAppState: (collections: readonly ("critical_unblock_low" | "regular_high" | "regular_low" | "critical_block" | "regular")[], isInitialSync: boolean) => Promise<void>;
