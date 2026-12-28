@@ -41,6 +41,7 @@ import {
 	type MediaDownloadOptions
 } from './messages-media'
 import { shouldIncludeReportingToken } from './reporting-utils'
+import { linkedTextToAIRichResponse } from './rich-response'
 
 type ExtractByKey<T, K extends PropertyKey> = T extends Record<K, any> ? T : never
 type RequireKey<T, K extends keyof T> = T & {
@@ -453,6 +454,10 @@ export const generateWAMessageContent = async (
 		}
 
 		m.extendedTextMessage = extContent
+	} else if (hasNonNullishProperty(message, 'linkedText')) {
+		const richResponse = linkedTextToAIRichResponse(message.linkedText)
+		richResponse.contextInfo = { ...richResponse.contextInfo, ...message.contextInfo }
+		m.botForwardedMessage = { message: { richResponseMessage: richResponse } }
 	} else if (hasNonNullishProperty(message, 'contacts')) {
 		const contactLen = message.contacts.contacts.length
 		if (!contactLen) {
@@ -567,7 +572,7 @@ export const generateWAMessageContent = async (
 		m.eventMessage.isScheduleCall = message.event.isScheduleCall ?? false
 		m.eventMessage.location = message.event.location
 	} else if (hasNonNullishProperty(message, 'poll')) {
-		message.poll.selectableCount ||= 0
+		message.poll.selectableCount = message.poll.selectableOptionsCount ?? message.poll.selectableCount ?? 0
 		message.poll.toAnnouncementGroup ||= false
 
 		if (!Array.isArray(message.poll.values)) {
@@ -580,18 +585,54 @@ export const generateWAMessageContent = async (
 			})
 		}
 
+		// Quiz / timed poll extras
+		const pollType = message.poll.pollType ?? proto.Message.PollType.POLL
+		if (pollType === proto.Message.PollType.QUIZ) {
+			if (message.poll.selectableCount !== 1) {
+				throw new Boom('quiz polls must allow exactly one selection', { statusCode: 400 })
+			}
+			if (!message.poll.correctAnswer) {
+				throw new Boom('quiz polls need a correctAnswer', { statusCode: 400 })
+			}
+			if (!message.poll.values.includes(message.poll.correctAnswer)) {
+				throw new Boom('quiz correctAnswer must be one of the poll values', { statusCode: 400 })
+			}
+		}
+		if (message.poll.endTime !== undefined) {
+			// API takes unix seconds; the proto field is milliseconds
+			if (message.poll.endTime > 4_100_000_000) {
+				throw new Boom('poll endTime must be unix seconds, not milliseconds', { statusCode: 400 })
+			}
+			if (message.poll.endTime <= Date.now() / 1000) {
+				throw new Boom('poll endTime must be in the future', { statusCode: 400 })
+			}
+		}
+
 		m.messageContextInfo = {
 			messageSecret: message.poll.messageSecret || randomBytes(32)
 		}
 
-		const pollCreationMessage = {
+		const pollCreationMessage: proto.Message.IPollCreationMessage = {
 			name: message.poll.name,
 			selectableOptionsCount: message.poll.selectableCount,
+			pollType,
+			correctAnswer: message.poll.correctAnswer ? { optionName: message.poll.correctAnswer } : undefined,
+			// proto endTime is unix milliseconds; the API takes seconds
+			endTime: message.poll.endTime !== undefined ? message.poll.endTime * 1000 : undefined,
+			hideParticipantName: message.poll.hideParticipantName,
+			allowAddOption: message.poll.allowAddOption,
 			options: message.poll.values.map(optionName => ({ optionName }))
 		}
 
 		if (message.poll.toAnnouncementGroup) {
 			m.pollCreationMessageV2 = pollCreationMessage
+		} else if (
+			pollType !== proto.Message.PollType.QUIZ &&
+			(message.poll.endTime !== undefined || message.poll.hideParticipantName || message.poll.allowAddOption)
+		) {
+			// Timed / hidden-voter / add-option polls go as v6;
+			// older slots render the endTime as already ended
+			m.pollCreationMessageV6 = pollCreationMessage
 		} else {
 			if (message.poll.selectableCount === 1) {
 				m.pollCreationMessageV3 = pollCreationMessage

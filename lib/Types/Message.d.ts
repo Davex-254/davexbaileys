@@ -88,9 +88,21 @@ type WithDimensions = {
 export type PollMessageOptions = {
     name: string;
     selectableCount?: number;
+    /** Alias for selectableCount, matching the proto field name; wins if both given */
+    selectableOptionsCount?: number;
     values: string[];
     messageSecret?: Uint8Array;
     toAnnouncementGroup?: boolean;
+    /** 0 = regular poll, 1 = quiz (one correct answer); defaults to 0 */
+    pollType?: proto.Message.PollType;
+    /** Correct option for a quiz poll; must be one of values */
+    correctAnswer?: string;
+    /** Unix seconds when the poll closes; must be in the future */
+    endTime?: number;
+    /** Hide voter names in results */
+    hideParticipantName?: boolean;
+    /** Let participants add their own options */
+    allowAddOption?: boolean;
 };
 export type PollAddOptionOptions = {
     pollCreationMessageKey: WAMessageKey;
@@ -299,7 +311,14 @@ export type AnyRegularMessageContent = (({
     event: EventMessageOptions;
 } | ({
     poll: PollMessageOptions;
-} & Mentionable & Contextable & Editable) | {
+} & Mentionable & Contextable & Editable) | ({
+    /**
+     * Text with Markdown links, e.g. `Visit [Dave](https://example.com)`,
+     * sent through the AI rich-response renderer so the label renders
+     * as blue clickable text. Client-gated; phone-test before relying on it.
+     */
+    linkedText: string;
+} & Contextable) | {
     pollAddOption: PollAddOptionOptions;
 } | {
     pollUpdateMessage: proto.Message.IPollUpdateMessage;
