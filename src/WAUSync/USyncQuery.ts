@@ -7,10 +7,9 @@ import {
 	USyncDeviceProtocol,
 	USyncDisappearingModeProtocol,
 	USyncStatusProtocol,
+	USyncTextStatusProtocol,
 	USyncUsernameProtocol
 } from './Protocols'
-import { USyncPictureProtocol } from './Protocols/USyncPictureProtocol'
-import { USyncTextStatusProtocol } from './Protocols/USyncTextStatusProtocol'
 import { USyncUser } from './USyncUser'
 
 export type USyncQueryResultList = { [protocol: string]: unknown; id: string }
@@ -49,7 +48,7 @@ export class USyncQuery {
 	}
 
 	parseUSyncQueryResult(result: BinaryNode | undefined): USyncQueryResult | undefined {
-		if (!result || result.attrs.type !== 'result') {
+		if (result?.attrs.type !== 'result') {
 			return
 		}
 
@@ -60,11 +59,16 @@ export class USyncQuery {
 		)
 
 		const queryResult: USyncQueryResult = {
+			// TODO: implement errors etc.
 			list: [],
 			sideList: []
 		}
 
 		const usyncNode = getBinaryNodeChild(result, 'usync')
+
+		//TODO: implement error backoff, refresh etc.
+		//TODO: see if there are any errors in the result node
+		//const resultNode = getBinaryNodeChild(usyncNode, 'result')
 
 		const listNode = usyncNode ? getBinaryNodeChild(usyncNode, 'list') : undefined
 
@@ -94,6 +98,8 @@ export class USyncQuery {
 			}, [])
 		}
 
+		//TODO: implement side list
+		//const sideListNode = getBinaryNodeChild(usyncNode, 'side_list')
 		return queryResult
 	}
 
@@ -132,11 +138,7 @@ export class USyncQuery {
 		return this
 	}
 
-	withPictureProtocol(type: 'image' | 'preview' = 'image') {
-		this.protocols.push(new USyncPictureProtocol(type))
-		return this
-	}
-
+	/** the MEX text-status store, distinct from the legacy About `withStatusProtocol` reads */
 	withTextStatusProtocol() {
 		this.protocols.push(new USyncTextStatusProtocol())
 		return this

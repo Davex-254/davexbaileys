@@ -94,6 +94,7 @@ function serializeData(key: number, value: Value, flag: number): Buffer {
 			return buffer
 		}
 	} else if (typeof value === 'number' && Number.isInteger(value)) {
+		// is number
 		if (value === 0 || value === 1) {
 			buffer = Buffer.alloc(bufferLength)
 			offset = serializeHeader(buffer, offset, key, flag | ((value + 1) << 4))
@@ -120,11 +121,13 @@ function serializeData(key: number, value: Value, flag: number): Buffer {
 			return buffer
 		}
 	} else if (typeof value === 'number') {
+		// is float
 		buffer = Buffer.alloc(bufferLength + 8)
 		offset = serializeHeader(buffer, offset, key, flag | (7 << 4))
 		buffer.writeDoubleLE(value, offset)
 		return buffer
 	} else if (typeof value === 'string') {
+		// is string
 		const utf8Bytes = Buffer.byteLength(value, 'utf8')
 		if (utf8Bytes < 256) {
 			buffer = Buffer.alloc(bufferLength + 1 + utf8Bytes)
