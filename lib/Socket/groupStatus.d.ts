@@ -1,4 +1,4 @@
-import { proto } from '../../WAProto/index.js';
+import { proto } from 'protococktail';
 import { type BinaryNode } from '../WABinary/index.js';
 import type { ILogger } from '../Utils/logger.js';
 import type { MediaGenerationOptions, WAMediaUploadFunction, WAUrlInfo } from '../Types/Message.js';
@@ -58,4 +58,3 @@ export declare const deleteGroupStatus: (jid: string, key: {
     participant?: string;
     fromMe?: boolean;
 }, deps: DeleteGroupStatusDeps) => Promise<void>;
-//# sourceMappingURL=groupStatus.d.ts.map

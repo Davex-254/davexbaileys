@@ -1,15 +1,6 @@
 # davexbaileys
 
-<div align="center">
-  <a href="https://www.npmjs.com/package/davexbaileys"><img src="https://img.shields.io/npm/v/davexbaileys?style=for-the-badge&label=npm%20latest&color=7c3aed" alt="npm latest" /></a>
-  <a href="https://www.npmjs.com/package/davexbaileys"><img src="https://img.shields.io/npm/dm/davexbaileys?style=for-the-badge&label=downloads&color=2dd4bf" alt="npm downloads" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-fb7185?style=for-the-badge" alt="MIT license" /></a>
-  <a href="https://github.com/Davex-254/davexbaileys"><img src="https://img.shields.io/badge/GitHub-Davex--254-111c3a?style=for-the-badge&logo=github" alt="GitHub" /></a>
-</div>
-
-**davexbaileys** is a Dave Tech-maintained TypeScript library for interacting with the WhatsApp Web API. It exposes the standard Baileys socket surface together with the additional methods implemented in this repository.
-
-> This README documents the current source tree. Method names and examples below are taken from `src/` and the public re-exports in `src/index.ts`.
+`davexbaileys` is a WhatsApp Web library maintained by **Dave Tech** (version **2.6.0**), forked from [Baileys](https://github.com/WhiskeySockets/Baileys) **v7.3.0**. It keeps the upstream API and adds the pieces bots actually need on top: view-once downloads, app-state patches (mute, archive, pin) that work with the phone's sync key, chat themes and wallpapers, group-status messages, enhanced sticker fields, and native WhatsApp table rendering for Markdown AI responses.
 
 ## Installation
 
@@ -17,447 +8,482 @@
 npm install davexbaileys
 ```
 
-To install the current published version explicitly:
-
-```bash
-npm install davexbaileys@2.5.30
-```
-
-The repository package version is currently being prepared as `2.5.28`.
+The package is ESM and requires Node.js 20 or newer. Optional peer `jimp` accepts both `^0.16.13` (bots on the classic API) and `^1.6.1`, so fresh installs no longer need `--legacy-peer-deps`.
 
 ## Quick start
 
 ```js
-import makeWASocket, {
-  fetchLatestBaileysVersion,
-  useMultiFileAuthState,
-} from 'davexbaileys'
+import makeWASocket, { useMultiFileAuthState } from '../src'
 
-const { state, saveCreds } = await useMultiFileAuthState('./auth_info')
-const { version } = await fetchLatestBaileysVersion()
-
-const sock = makeWASocket({
-  version,
-  auth: state,
-})
-
+const { state, saveCreds } = await useMultiFileAuthState('auth_info')
+const sock = makeWASocket({ auth: state })
 sock.ev.on('creds.update', saveCreds)
-sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
-  console.log('connection:', connection)
-  if (lastDisconnect?.error) console.error(lastDisconnect.error)
-})
 ```
 
-`makeWASocket` is both the default export and a named export. The socket is composed from the chat, group, community, business, message, newsletter, username, and synchronization layers in this repository.
+## Linking & testing
 
-## Public exports
+`Example/qr-link.ts` is a QR link runner for testing against a real phone.
+It prints the pairing QR to the terminal and also writes it as
+`baileys_auth_info/qr.png`, so it can be shared as an image:
 
-The package entry point exports the socket plus modules from `Utils`, `Types`, `Defaults`, `WABinary`, `WAM`, `WAUSync`, and `WAProto`:
+```bash
+npx tsx ./Example/qr-link.ts
+```
+
+Scan it with WhatsApp > Settings > Linked devices > Link a device. The
+session is stored in `baileys_auth_info/` (gitignored) and is never cleared
+by the script — on close it reconnects unless logged out. QRs live 60s for
+the first one, then 20s each, so share the image quickly; a pairing code is
+the fallback if scanning keeps failing.
+
+`Example/test-group-archive.ts` tests group archiving end to end: it
+resolves a group from an invite link, code, or JID, joins via invite if
+needed, sends one test message, then calls
+`sock.archiveChat(jid, true, [that message])` and waits for the
+`chats.update` event confirming `archived: true`:
+
+```bash
+npx tsx ./Example/test-group-archive.ts <invite-code | invite-link | group-jid>
+```
+
+Unarchive the same group with `Example/test-group-unarchive.ts`
+(defaults to the davexbaileys test group, or pass a JID):
+
+```bash
+npx tsx ./Example/test-group-unarchive.ts [group-jid]
+```
+
+Download a view-once sent to the group with
+`Example/test-view-once-download.ts` (waits up to 10 minutes; send the
+view-once after it is running and don't open it on the phone first):
+
+```bash
+npx tsx ./Example/test-view-once-download.ts [group-jid]
+```
+
+Pass `any` instead of a JID to watch all chats. A played-receipt
+variant, `Example/test-view-once-played.ts`, sends `read` + `played`
+receipts on the stub and keeps waiting for the content — same usage.
+
+If view-onces only arrive as empty stubs, connect with an Android
+browser identity instead — `Example/test-view-once-android.ts` is the
+same test with `browser: Browsers.android('Chrome')`. That is what
+made the live test pass: a Mac/Chrome companion only gets stubs, an
+Android one gets the full view-once.
+
+### Chat themes
+
+Change a chat's colour scheme and wallpaper for everyone in a group
+or a DM:
 
 ```ts
-import makeWASocket, {
-  fetchLatestBaileysVersion,
-  useMultiFileAuthState,
-  downloadViewOnceMessage,
-  extractViewOnceMedia,
-  parseMarkdownTables,
-  markdownToAIRichResponse,
-} from 'davexbaileys'
-```
-
-The source tree is the authority for the complete list of low-level helpers and types.
-
-## Sending messages
-
-The normal socket API is used for text, media, reactions, polls, documents, contacts, groups, and other WhatsApp message types:
-
-```js
-await sock.sendMessage(jid, { text: 'Hello from davexbaileys' })
-
-await sock.sendMessage(jid, {
-  image: imageBuffer,
-  caption: 'An image message',
+// colour scheme, by theme name (normalised to Royal-Blue@Tonal)
+await sock.sendMessage(jid, { chatTheme: { chatThemeId: 'Royal-Blue' } })
+// or the complete colour-scheme id
+await sock.setGroupColorScheme(jid, 'Royal-Blue@Tonal', {
+  scope: 'everyone',
+  allowUnverifiedPartialUpdate: true
 })
+// custom wallpaper from a file, URL or Buffer
+await sock.setGroupWallpaper(jid, './wallpaper.jpg')
+// back to WhatsApp's default wallpaper
+await sock.resetGroupWallpaper(jid)
+// remove the theme entirely
+await sock.clearChatTheme(jid)
+```
 
-await sock.sendMessage(jid, {
-  poll: {
-    name: 'Choose one',
-    values: ['One', 'Two'],
-    selectableCount: 1,
-  },
+The DM equivalents are `setDirectChatWallpaper`,
+`resetDirectChatWallpaper` and `setDirectChatColorScheme`. A
+`scope: 'me'` change is refused — it is a client-local setting with
+no verified protocol operation. A resolved call only confirms the
+stanza was written to the socket; check the phone for the result.
+Test it live with `Example/test-chat-theme.ts`.
+
+To try it by typing in the group, run the command bot:
+
+```bash
+npx tsx ./Example/theme-command.ts
+```
+
+Then in the davexbaileys group (or the DM with the second account):
+
+```
+.theme red            set the colour scheme
+.theme list           show the colour schemes
+.theme clear          remove the theme
+.wallpaper            set the wallpaper from the attached photo,
+                      or reply to a photo with .wallpaper
+.wallpaper reset      back to the default wallpaper
+.mute [minutes]       mute this chat (default 60)
+.unmute              unmute this chat
+.theme help           show the commands in the chat
+```
+
+Colour names: royal-blue, red, emerald, green, pink, purple,
+default — or a full id like `Royal-Blue@Tonal`. Only the owner's
+accounts can run commands, and the bot replies in the chat to
+confirm.
+
+### Mute / unmute chats
+
+Mute a group or DM with `chatModify` — a server-side app-state
+patch, so the phone shows the muted bell and stops notifying until
+the mute ends:
+
+```ts
+// mute for one hour (mute is an absolute end timestamp)
+await sock.chatModify({ mute: Date.now() + 60 * 60_000 }, jid)
+// unmute
+await sock.chatModify({ mute: null }, jid)
+```
+
+The socket echoes the change back as `chats.update` with
+`muteEndTime` set (or `null` after unmuting). Live-tested
+2026-11-28: muted the davexbaileys group for 60 minutes, confirmed
+the echo, then unmuted and confirmed `muteEndTime: null`.
+Try it from the chat with the command bot (`.mute [minutes]`,
+`.unmute`), or with `Example/test-mute-group.ts mute [minutes]`
+/ `unmute`.
+
+Download any normal media sent to the group with
+`Example/test-media-download.ts`:
+
+```bash
+npx tsx ./Example/test-media-download.ts [group-jid]
+```
+
+## View-once media
+
+A view-once arrives as an envelope around the real media. Unwrap it
+with `extractViewOnceMedia`, then download it with
+`downloadViewOnceMessage`:
+
+```ts
+import { extractViewOnceMedia, downloadViewOnceMessage } from '../src'
+
+const extracted = extractViewOnceMedia(msg.message)
+if (!extracted?.isViewOnce) return
+
+const buffer = await downloadViewOnceMessage(msg, 'buffer', {}, {
+	logger: { level: 'silent' },
+	reuploadRequest: sock.updateMediaMessage
 })
+// buffer is the image / video / audio bytes
 ```
 
-The `WAMessageContent` type in `src/Types/Message.ts` documents the supported content shapes.
+`downloadViewOnceMessage` re-requests the file from the sender when
+the message arrived without a download URL — that is what
+`reuploadRequest` is for.
 
-## Poll voting
+### Android identity
 
-`sendPollVote` encrypts a vote using the poll creation message key and its message secret. The poll information must be supplied by the caller:
+A desktop browser identity only receives view-once as content-less
+stubs: no media key, no URL, nothing to download. Connect with an
+Android identity and the full view-once arrives:
 
-```js
-await sock.sendPollVote(
-  jid,
-  pollCreationMessageKey,
-  'One',
-  {
-    messageSecret,
-    creatorJid,
-  },
-)
+```ts
+import makeWASocket, { Browsers } from '../src'
+const sock = makeWASocket({ auth: state, browser: Browsers.android('Chrome') })
 ```
 
-Multiple option names can be passed as an array. For a channel/newsletter poll, use:
+Live-tested 2026-11-28: a Mac/Chrome companion only got stubs, an
+Android one got the full view-once. The test scripts are
+`Example/test-view-once-download.ts` and
+`Example/test-view-once-android.ts`.
 
-```js
-await sock.newsletterSendPollVote(
-  '120363426943699042@newsletter',
-  parentServerId,
-  ['One'],
-)
+### Cache on arrival
+
+The message store is wiped on restart, and the quoted copy inside a
+reply is stripped of media keys, so neither is reliable when you want
+the media later — for example, replying to a view-once to retrieve
+it. The reliable pattern is to save the media the moment it arrives:
+download it in the `messages.upsert` handler and store it keyed by
+the message's stanza ID, then read it back by that ID when asked.
+
+## App-state patches (mute, archive, pin)
+
+Mute, archive, chat pin, clear and delete are not message sends —
+they are encrypted app-state patches. The phone and the companion
+both keep a copy of the app state, and every patch is encrypted with
+the 32-byte app-state sync key. Without the right key the server
+rejects the patch and can log the session out, so getting the key
+right is the whole job.
+
+### The sync key
+
+The key's ID lives in `creds.myAppStateKeyId`; the key itself lives
+in the auth store under the type `'app-state-sync-key'`:
+
+```ts
+const getAppStateSyncKey = async (keyId: string) => {
+	const { [keyId]: key } = await authState.keys.get('app-state-sync-key', [keyId])
+	return key
+}
 ```
 
-## Group status and group history
+The key arrives from the phone in an `APP_STATE_SYNC_KEY_SHARE`
+protocol message. The library stores it in the key store and emits
+`creds.update` with the new `myAppStateKeyId`, so the session file
+picks it up. If a key arrives while some collections are blocked on
+a missing key, those collections are re-synced — the same
+blocked-then-retry behaviour WhatsApp Web has.
 
-`sendGroupStatus` publishes text or media visible inside one group. The target JID must end in `@g.us`:
+If the stored key for the current ID is missing on connect (for
+example, a session created before the key was shared), ask the phone
+for it once with `makeSyncKeyAutoResolver`:
 
-```js
-await sock.sendGroupStatus(groupJid, { text: 'Hello, group!' })
+```ts
+import { makeSyncKeyAutoResolver } from '../src'
 
-await sock.sendGroupStatus(groupJid, {
-  image: imageBuffer,
-  caption: 'Group image',
+const resolveSyncKey = makeSyncKeyAutoResolver({
+	authState: state,
+	requestKey: sock.requestAppStateSyncKey
 })
-
-await sock.sendGroupStatus(groupJid, {
-  video: videoBuffer,
-  caption: 'Group video',
-})
+await resolveSyncKey() // 'present' | 'requested' | 'no-id' | 'already-asked' | 'failed'
 ```
 
-`sendGroupHistory` sends an encrypted history bundle to selected receivers:
+A failed ask is not remembered, so the next connect tries again.
 
-```js
-await sock.sendGroupHistory(
-  groupJid,
-  receiverJids,
-  messages,
-)
+### Archive / unarchive
+
+```ts
+// lastMessages: the chat's recent messages, latest first —
+// required for the archive patch (same as clear/delete)
+await sock.archiveChat(jid, true, lastMessages)
+await sock.archiveChat(jid, false, lastMessages)
 ```
 
-The method requires at least one receiver and one message. The messages are packed and uploaded as group-history media before the history records are relayed.
+### Mute / unmute
 
-## Channel and newsletter methods
+Mute is an absolute end timestamp in a patch:
 
-The socket exposes channel/newsletter operations implemented in `src/Socket/channelStatus.ts`, `channelSchedule.ts`, `channelPollVote.ts`, `newsletter.ts`, and `newsletterDirectory.ts`.
-
-Examples of the public socket methods include:
-
-```js
-await sock.newsletterFollow('120363426943699042@newsletter')
-await sock.newsletterUnfollow('120363426943699042@newsletter')
-await sock.newsletterMute('120363426943699042@newsletter')
-await sock.newsletterUnmute('120363426943699042@newsletter')
-
-const metadata = await sock.newsletterMetadata(
-  'jid',
-  '120363426943699042@newsletter',
-)
-
-await sock.sendChannelStatus(
-  '120363426943699042@newsletter',
-  { text: 'Channel update' },
-)
+```ts
+await sock.chatModify({ mute: Date.now() + 60 * 60_000 }, jid) // mute 1 hour
+await sock.chatModify({ mute: null }, jid)                      // unmute
 ```
 
-Other implemented operations include channel-status reactions and revocation, status fetching, status responses, view receipts, scheduled channel posts, directory search/listing, newsletter messages, newsletter reactions, and newsletter metadata updates. The exact option types are defined in `src/Types/ChannelStatus.ts` and the related socket modules.
+The socket echoes the change back as `chats.update` with
+`muteEndTime` set (or `null` after unmuting).
 
-## Contacts, usernames, and LID mappings
+### Pin / unpin a message
 
-The composed socket includes contact actions, username management, and LID/phone-number mapping:
-
-```js
-await sock.addOrEditContact(jid, contactAction)
-await sock.removeContact(jid)
-
-const available = await sock.checkUsername('example')
-const current = await sock.getMyUsername()
-const result = await sock.findUserByUsername('example')
+```ts
+// duration in seconds: 86400 (24h), 604800 (7d) or 2592000 (30d)
+await sock.pinMessage(jid, msg.key, 86400)
+await sock.unpinMessage(jid, msg.key)
 ```
 
-LID mapping helpers are available on the socket:
+The message must exist in the chat first — pinning a message that
+is not there gets the account flagged, so the call refuses it
+instead of sending.
 
-```js
-const phoneJid = sock.getPNForLID(lid)
-const lid = sock.getLIDForPN(phoneJid)
+### The generic patch
+
+Everything above goes through `chatModify`, which turns a
+modification into an app patch and encrypts it with the sync key:
+
+```ts
+const chatModify = (mod: ChatModification, jid: string) => {
+	const patch = chatModificationToAppPatch(mod, jid)
+	return appPatch(patch)
+}
 ```
 
-Username and LID operations depend on the account state and WhatsApp server response.
-
-## View-once media recovery
-
-The utility exports include `extractViewOnceMedia` and `downloadViewOnceMessage`. The latter can request a re-upload when a view-once message has a media key but no usable URL:
-
-```js
-const extracted = extractViewOnceMedia(message.message)
-
-const buffer = await downloadViewOnceMessage(
-  message,
-  'buffer',
-  downloadOptions,
-  {
-    reuploadRequest: updated => sock.updateMediaMessage(updated),
-  },
-)
-```
-
-The source validates that the message is view-once media and otherwise throws an error.
+Test the archive flow end to end with
+`Example/test-group-archive.ts` / `test-group-unarchive.ts`, mute
+with `Example/test-mute-group.ts`, and view-once with
+`Example/test-view-once-download.ts`.
 
 ## Native Markdown tables
 
-A message can contain `markdownTable` content. The message-generation path converts the tables into WhatsApp rich responses:
+Send an AI response containing Markdown pipe tables through `markdownTable`. WhatsApp renders each detected table with its native rich-table interface while preserving surrounding prose.
 
 ```js
+const aiResponse = `Current plans:
+
+| Plan | Storage | Price |
+| --- | ---: | ---: |
+| Basic | 10 GB | $5 |
+| Pro | 100 GB | $15 |
+
+Choose the plan that works for you.`
+
 await sock.sendMessage(jid, {
-  markdownTable: `Plans:
-| Plan | Price |
-| --- | ---: |
-| Basic | $5 |
-| Pro | $15 |`,
-  tableTitle: 'Available plans',
+	markdownTable: aiResponse,
+	tableTitle: 'Plan comparison'
 })
 ```
 
-The parser and converter are also exported directly:
+Supported behavior:
+
+- Multiple tables in one response
+- Text before, between, and after tables
+- Native heading and data rows
+- Escaped pipe characters (`\|`)
+- Optional title for the first table
+- Validation that every row has the same number of columns
+
+The lower-level helpers are also exported:
 
 ```js
-import {
-  parseMarkdownTables,
-  markdownToAIRichResponse,
-} from 'davexbaileys'
+import { parseMarkdownTables, markdownToAIRichResponse } from '../src'
 
-const parts = parseMarkdownTables(markdown, { title: 'Results' })
+const submessages = parseMarkdownTables(markdown, { title: 'Results' })
 const richResponse = markdownToAIRichResponse(markdown, { title: 'Results' })
 ```
 
 ## Article cards
 
-`sendArticleCard` is a socket convenience method that sends a text message with WhatsApp external-ad reply metadata:
+Send a WhatsApp external-ad reply card with `sock.sendArticleCard()`. The card metadata is encoded in `contextInfo.externalAdReply`.
 
 ```js
 await sock.sendArticleCard(jid, {
-  text: 'Learn more:',
-  title: 'WhatsApp Help Center',
-  body: 'Read the article',
-  url: 'https://faq.whatsapp.com/',
-  thumbnailUrl: 'https://example.com/thumbnail.png',
-  mediaType: 1,
-  renderLargerThumbnail: true,
-  showAdAttribution: true,
+	text: 'Learn more in these articles:',
+	title: 'How to create and share a status',
+	body: 'WhatsApp Help Center',
+	url: 'https://faq.whatsapp.com/123456',
+	thumbnailUrl: 'https://example.com/help-center.png',
+	mediaType: 1,
+	renderLargerThumbnail: true,
+	showAdAttribution: true
 })
 ```
 
-## Stickers, payments, and reporting
+`text`, `body`, and `thumbnailUrl` are optional. `mediaType` accepts the protobuf image (`1`) or video (`2`) value. WhatsApp controls the final card appearance and attribution label.
 
-The socket includes the following additional implemented methods:
+## Group status
 
-- `sendStickerPack(jid, pack)` for sending sticker-pack messages.
-- `requestPayment`, `sendPayment`, `declinePaymentRequest`, `cancelPaymentRequest`, and `sendPaymentInvite` for payment flows.
-- `reportSpam`, `reportContact`, `reportGroup`, `reportStatus`, `reportNewsletter`, `reportChannelStatus`, `reportEvent`, and `reportAndBlock` for the reporting flows implemented in `src/Socket/report.ts`.
-- `sendPersonalStatus`, `sendCloseFriendsStatus`, `markStatusViewed`, and `reactToStatus` for status operations.
-- `pinMessage`, `unpinMessage`, and the chat modification methods for supported app-state changes.
-
-## Authentication and utilities
-
-The package re-exports authentication, media, history, synchronization, cryptographic, and protocol helpers from `src/Utils` and the protocol directories. Common helpers include:
-
-- `useMultiFileAuthState`
-- `makeCacheableSignalKeyStore`
-- `fetchLatestBaileysVersion`
-- `downloadMediaMessage`
-- `downloadViewOnceMessage`
-- `extractViewOnceMedia`
-- `prepareWAMessageMedia`
-- `generateWAMessage`
-- `parseMarkdownTables`
-- `markdownToAIRichResponse`
-
-Use the TypeScript declarations and source modules for parameter types and lower-level behavior.
-
-## Development
-
-```bash
-npm install
-npm run build
-npm test
-npm run lint
-```
-
-The repository uses TypeScript, Jest, and the generated WAProto sources. `npm run build` compiles the project and applies the ESM output fix used by this repository.
-
-## Support
-
-Open an issue in the [davexbaileys repository](https://github.com/Davex-254/davexbaileys/issues) with a minimal reproduction, Node.js version, package version, and relevant connection configuration.
-
-## Extended Baileys feature guide
-
-> The original `davexbaileys` README above is retained. This appendix documents the current source. The source tree and exported types are authoritative: some older Davex-specific methods described above may not exist in the current source.
-
-### Install and connect
-
-The current package is named `davexbaileys` (Node.js 20+):
-
-```bash
-npm install davexbaileys
-```
+`sendGroupStatus()` posts an update visible only inside a particular WhatsApp group. The group JID must end in `@g.us`.
 
 ```js
-import makeWASocket, { useMultiFileAuthState, Browsers } from 'davexbaileys'
-import pino from 'pino'
+await sock.sendGroupStatus(groupJid, { text: 'Hello, group!' })
 
-const { state, saveCreds } = await useMultiFileAuthState('./auth_info')
-const sock = makeWASocket({
-  auth: state,
-  logger: pino({ level: 'silent' }),
-  browser: Browsers.android('Chrome'),
-  syncFullHistory: false,
-  markOnlineOnConnect: false,
+await sock.sendGroupStatus(groupJid, {
+	image: imageBuffer,
+	caption: 'New image'
 })
-sock.ev.on('creds.update', saveCreds)
-sock.ev.on('connection.update', ({ connection, qr, lastDisconnect }) => {
-  if (qr) console.log('Scan QR:', qr)
-  if (connection === 'open') console.log('Connected:', sock.user?.id)
-  if (connection === 'close') console.error('Disconnected:', lastDisconnect?.error)
+
+await sock.sendGroupStatus(groupJid, {
+	video: videoBuffer,
+	caption: 'New video'
+})
+
+await sock.sendGroupStatus(groupJid, {
+	audio: audioBuffer,
+	mimetype: 'audio/ogg; codecs=opus',
+	ptt: true
+})
+
+await sock.sendGroupStatus(groupJid, { sticker: stickerBuffer })
+```
+
+### `sock.sendGroupStatus(jid, content)`
+
+| Parameter | Type | Description |
+| --- | --- | --- |
+| `jid` | `string` | Target group JID (`...@g.us`) |
+| `content` | `AnyMessageContent` | Content accepted by `sock.sendMessage()` |
+
+Returns a `Promise<WAMessage>` containing the sent message key.
+
+## Meta AI in groups
+
+Meta AI can join a group as a participant under its bot identity, `867051314767696@bot` (exported as `META_AI_BOT_JID`; `META_AI_JID` is its phone-number identity for 1:1 chats and mentions). The linked account generally needs to be a group admin, and availability is account/region gated by WhatsApp.
+
+```js
+const { status, added, alreadyMember } = await sock.addMetaAIToGroup(groupJid)
+// status '200' + added, '409' + alreadyMember, anything else is a refusal
+// ('403' gated/refused, '401' not admin) — refusals return, they do not throw
+
+const { removed } = await sock.removeMetaAIFromGroup(groupJid)
+
+const present = await sock.isMetaAIInGroup(groupJid)
+```
+
+One quirk to know: the group-info IQ **omits the `@bot` participant** from its participant list, so Meta AI never appears in `groupMetadata().participants` — only the server-reported `size` counts it (live: size 3, 2 listed). `isMetaAIInGroup()` works around that (listed bot identity, or `size` greater than the listed count), which makes it a heuristic; `addMetaAIToGroup()` returning `alreadyMember` is the server's own definitive answer.
+
+## Enhanced sticker fields
+
+The regular message API supports additional sticker properties represented by the current WhatsApp protobuf:
+
+```js
+await sock.sendMessage(jid, {
+	sticker: webpBuffer,
+	isAiSticker: true,
+	isAvatar: false,
+	isLottie: false,
+	accessibilityLabel: 'AI-generated sticker'
 })
 ```
 
-### Automatic channel follow
+These fields do not convert a WebP file into WhatsApp's signed premium `application/was` sticker format.
 
-The existing default channel auto-follow behavior is retained. On the first `connection.update` with `connection === 'open'`, each socket attempts to follow `120363426943699042@newsletter` once. Configure another channel or disable it with `autoFollowNewsletterJid`:
-
-```js
-const sock = makeWASocket({
-  auth: state,
-  autoFollowNewsletterJid: '120363426943699042@newsletter',
-  // autoFollowNewsletterJid: false, // disable automatic following
-})
-```
-
-You can still manually follow or unfollow channels with `sock.newsletterFollow(jid)` and `sock.newsletterUnfollow(jid)`. Automatic-follow errors are logged as warnings; they do not prevent the socket from connecting.
-
-### Pairing-code helper
-
-`startPairing` wraps the pairing-code flow and reports the code and resulting session ID through callbacks. Only one pairing per phone number can run at once:
+### Stickers with sound
 
 ```js
-import { startPairing, isPairingActive } from 'davexbaileys'
-
-await startPairing('254712345678', {
-  onCode: code => console.log('Pairing code:', code),
-  onConnected: ({ sessionId, userJid }) => {
-    console.log('Linked:', userJid)
-    console.log('Store this session ID securely:', sessionId)
-  },
-  onError: error => console.error(error),
-  // newsletterJid: '120363426943699042@newsletter', // optional follow after pairing
-})
+await sock.sendMessage(jid, { sticker: webpBuffer, sound: opusBuffer })
 ```
 
-The helper also exports `buildSessionId(authDir)` and `isPairingActive(number)`. Options include `authDir`, `timeoutMs`, `browser`, and `newsletterJid`.
+The sticker must be a real WebP (static or animated both work) and the sound Ogg Opus or MP4/M4A, at most 1 MB and 30 seconds. A PNG/JPEG sticker is rejected with a 400 before upload — WhatsApp only renders WebP stickers, so a renamed PNG would arrive broken with no sound. Dimensions are read from the WebP header when not set. Not available in channels, statuses or bot chats.
 
-### Compact SQLite authentication
+### Sticker reactions
 
-For one-file auth storage on Node.js 22.5+, use the built-in `node:sqlite` integration. The optional migration can import an existing multi-file session without re-pairing; protect session files and any encryption passphrase as credentials.
+React to a message with a sticker instead of an emoji. On the wire it is a plain `stickerMessage` whose `messageContextInfo` carries a `STICKER_ANNOTATION` (11) message association pointing at the reacted-to message — the shape WhatsApp itself uses.
 
 ```js
-import makeWASocket, { useSqliteAuthState } from 'davexbaileys'
-
-const { state, saveCreds } = await useSqliteAuthState('./auth_info/auth.db', {
-  maxPreKeys: 100,
-  // encryptionKey: process.env.WA_SESSION_KEY,
-})
-const sock = makeWASocket({ auth: state })
-sock.ev.on('creds.update', saveCreds)
+await sock.sendStickerReaction(jid, message.key, webpBuffer)
+// or the content form:
+await sock.sendMessage(jid, { stickerReact: { key: message.key, sticker: webpBuffer } })
 ```
 
-### AI groups and interoperability
+The sticker takes the same enhanced fields as sticker content (`isAnimated`, `isAiSticker`, `accessibilityLabel`, dimensions). The key's chat must match the destination. Incoming sticker reactions arrive as ordinary sticker messages; read the target from `message.messageContextInfo.messageAssociation.parentMessageKey` when `associationType` is 11.
 
-AI-group methods are included in the composed socket. For example, fetch group metadata and add its AI bot:
+### Linked text (experimental)
+
+Blue clickable label with a hidden URL, via the AI rich-response envelope:
 
 ```js
-const metadata = await sock.aiGroupMetadata(groupJid)
-await sock.aiGroupAddBot(groupJid)
+await sock.sendMessage(jid, { linkedText: 'Visit [ProwlPay](https://prowlpay.co.ke) for more info' })
 ```
 
-The interop layer provides discovery and opt-in methods for WhatsApp's supported third-party integrators. Review current account terms before enabling any integration:
+Android renders `ProwlPay` blue and clickable; WhatsApp Web shows the raw Markdown. There is no true inline-link entity for normal numbers — this is client-gated rendering, so treat it as experimental.
 
-```js
-const integrators = await sock.fetchIntegrators()
-await sock.acceptInteropTOS()
-await sock.optInIntegrators([12]) // specify only an integrator you intend to enable
-```
+### Copy-code offer cards
 
-Other exposed interop operations include resolving interop users and managing block/trust/report actions. Integrator IDs and availability are controlled by WhatsApp and may change.
+A text-only `cta_copy` button is adapted per device: phones get a `limited_time_offer` copy card, linked devices keep the `cta_copy` button. A message that already carries `limited_time_offer` (for example via `limitedTimeOffer`) is sent unwrapped with any duplicate same-code `cta_copy` removed. Note that live checks from a consumer (non-business) sender saw no offer card render on the receiving phone in any variant, so card display may be commerce-gated on the sender — the payload is shaped correctly, but do not rely on the card appearing for consumer accounts.
 
-### Chat wallpapers and themes
+### Profile About
 
-Use the socket helpers to set a built-in theme, a solid color, or a custom wallpaper. Group changes may require admin privileges.
+`sock.updateProfileStatus(text)` dual-writes: MEX `xwa2_update_text_status` plus the legacy `xmlns="status"` IQ, because phones still read About from the legacy store while MEX writes a separate text-status store. `sock.fetchStatus(jid)` reads the legacy About; `sock.fetchTextStatus(jid)` reads the MEX text-status store.
 
-```js
-await sock.setChatTheme(chatJid, 'Emerald@Minimal')
-await sock.setChatThemeColor(chatJid, {
-  backgroundLightArgb: 0xFFFF0000,
-  backgroundDarkArgb: 0xFF202020,
-  isDoodleEnabled: false,
-})
-await sock.setChatWallpaper(chatJid, { url: 'https://example.com/wallpaper.jpg' }, { dimLevel: 0.2 })
-// await sock.clearChatTheme(chatJid)
-```
+## Differences from upstream Baileys
 
-`CHAT_THEMES` lists the built-in preset names. Wallpaper media is uploaded encrypted and applied using the chat-theme protocol message.
+- View-once downloads: `extractViewOnceMedia()` and `downloadViewOnceMessage()` (with `reuploadRequest` for sender re-request), plus the documented Android-identity requirement — desktop identities only receive stubs.
+- App-state patches that work with the phone's sync key: `archiveChat()`, `chatModify()` (mute, clear, delete, pin), `pinMessage()` / `unpinMessage()` with the 24h / 7d / 30d durations, and `makeSyncKeyAutoResolver()` which asks the phone for a missing sync key once on connect. Blocked collections re-sync when the key arrives.
+- Chat themes and wallpapers: `setGroupColorScheme()`, `setGroupWallpaper()`, `resetGroupWallpaper()`, `clearChatTheme()` and the DM equivalents.
+- Adds `sock.sendGroupStatus()` for text and media group-status updates.
+- Meta AI group membership: `addMetaAIToGroup()`, `removeMetaAIFromGroup()`, `isMetaAIInGroup()` and the `META_AI_BOT_JID` constant.
+- Adds Markdown-to-native-table parsing through the `markdownTable` message property.
+- Adds `sock.sendArticleCard()` for external-ad reply article cards.
+- Exports `parseMarkdownTables()` and `markdownToAIRichResponse()`.
+- Supports enhanced sticker protobuf fields.
+- Fixes media stanza detection required by group-status messages.
+- Channel status suite: `sendChannelStatus()`, `newsletterSendStatus()` (with server-id echo), `newsletterReactStatus()`, `newsletterFetchStatus()` and responses, plus the `newsletter.status` event.
+- Channel scheduling (`newsletterScheduleChannelPost()` and friends), channel poll votes (`newsletterSendPollVote()`), and newsletter directory search/list.
+- Channel posts: `newsletterFetchMessages()` actually fetches posts (parsed records with `serverId` for `newsletterReactMessage()`), `newsletterFetchMessageUpdates()` for view/reaction counters, and the `newsletter.live-update` event after `subscribeNewsletterUpdates()`.
+- Spam reporting (`reportSpam()` and per-target variants), payments (`requestPayment()`, `sendPayment()`, invites), and chat wrappers (`clearChat()`, `deleteChat()`, `pinChat()`, `updatePrivacySettings()`, `updateStatusDistributionMode()`).
+- Username extras (`checkUsernameMulti()`, `getUsernameRecommendations()`) on top of upstream's username suite; davexbaileys's older username names remain as aliases.
+- `sendGroupStatus()` and `sendStickerPack()` remain, now aliased onto upstream's group-status send option and sticker-pack content.
 
-### View-once handling
+All other standard Baileys APIs remain available.
 
-`handleViewOnce` listens for incoming view-once media, downloads it when possible, and can attempt recovery from a sender copy when WhatsApp provides one. It does not guarantee recovery in every case.
+## Security
 
-```js
-import { handleViewOnce } from 'davexbaileys'
-
-const handler = handleViewOnce(sock, {
-  onViewOnce: async ({ buffer, type, sender, chatJid, via }) => {
-    console.log('Received view-once media:', type, sender, chatJid, via)
-    // Handle the buffer in accordance with applicable privacy and consent requirements.
-  },
-  onError: error => console.warn('View-once handling failed:', error.message),
-})
-// Stop listening when shutting down:
-handler.stop()
-```
-
-The handler can also return cached sender copies with `getSenderCopy` and `downloadSenderCopy`. `downloadViewOnceMessage` and `getViewOnceMedia` are lower-level exports.
-
-### USync and MEX queries
-
-USync supports structured queries for device, contact, status, username, profile-picture, disappearing-mode, and LID data. Build a query with the exported `USyncQuery` and `USyncUser` classes:
-
-```js
-import { USyncQuery, USyncUser } from 'davexbaileys'
-
-const query = new USyncQuery()
-  .withContext('interactive')
-  .withLIDProtocol()
-  .withDeviceProtocol()
-  .withUser(new USyncUser().withId('1234567890@s.whatsapp.net'))
-const result = await sock.executeUSyncQuery(query)
-```
-
-`executeWMexQuery` is also exported for WhatsApp's internal MEX query format. Its query identifiers and payload schemas are protocol-specific; use the matching helper when one is available.
-
-### Rich builders and additional message types
-
-The upstream tree includes the `WABuilder` module (`Button`, `ButtonV2`, `Carousel`, `AIRich`, and `Toolkit`) for composing interactive and rich-response messages. The library also contains support and types for albums, event messages, poll results, group statuses, payment/product messages, audio stickers, and newsletter/channel operations. Check the builders and `src/Types/Message.ts` for the supported payload shapes and required options for your installed version.
+**1.1.2 rebases davexbaileys onto upstream Baileys v7.3.0** (libsignal 7,
+baileys-core, protococktail), including the v7.0.2 and v7.2.2 security
+fixes. 1.1.1 was the security patch release on the old base.
+See [CHANGELOG.md](./CHANGELOG.md) for details and breaking changes.
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for the project license and copyright notice.
-
-The project acknowledges the open-source [Baileys project by WhiskeySockets](https://github.com/WhiskeySockets/Baileys). davexbaileys is maintained independently by Dave Tech and is not affiliated with WhatsApp LLC.
+MIT. See [LICENSE](./LICENSE). The original Baileys copyright notice is preserved. Modifications by Briton Kiplangat (Silent Wolf) / Dave Tech are licensed under the same terms.

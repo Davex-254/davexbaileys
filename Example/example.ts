@@ -151,8 +151,8 @@ const startSock = async() => {
               }
 
               if (!msg.key.fromMe && doReplies && !isJidNewsletter(msg.key?.remoteJid!)) {
-                const id = generateMessageIDV2(sock.user?.id)
-                logger.debug({id, orig_id: msg.key.id }, 'replying to message')
+              	const id = generateMessageIDV2(sock.user?.id)
+              	logger.debug({id, orig_id: msg.key.id }, 'replying to message')
                 await sock.sendMessage(msg.key.remoteJid!, { text: 'pong '+msg.key.id }, {messageId: id })
               }
             }
@@ -185,7 +185,7 @@ const startSock = async() => {
 			}
 
 			if (events['contacts.upsert']) {
-				logger.debug(events['message-receipt.update'])
+				logger.debug(events['contacts.upsert'])
 			}
 
 			if(events['messages.reaction']) {
