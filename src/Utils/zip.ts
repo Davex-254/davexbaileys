@@ -1,3 +1,9 @@
+// Minimal ZIP archive writer (STORE method, no compression) and CRC-32.
+//
+// WhatsApp sticker packs are WebP files, already compressed, so storing
+// them uncompressed costs nothing — and it keeps this dependency-free
+// (Node has no built-in ZIP writer, and the repo has no zip library).
+
 const CRC_TABLE = (() => {
 	const table = new Int32Array(256)
 	for (let n = 0; n < 256; n++) {
@@ -32,6 +38,10 @@ const dosDateTime = (date: Date): { time: number; date: number } => {
 	return { time, date: dosDate }
 }
 
+/**
+ * Build a ZIP archive with STORE (uncompressed) entries.
+ * The result is a standard ZIP readable by any unzip implementation.
+ */
 export const createZip = (entries: ZipEntry[]): Buffer => {
 	const now = dosDateTime(new Date())
 	const localParts: Buffer[] = []
@@ -44,38 +54,38 @@ export const createZip = (entries: ZipEntry[]): Buffer => {
 		const size = data.length
 
 		const localHeader = Buffer.alloc(30)
-		localHeader.writeUInt32LE(0x04034b50, 0)
-		localHeader.writeUInt16LE(20, 4)
-		localHeader.writeUInt16LE(0, 6)
-		localHeader.writeUInt16LE(0, 8)
+		localHeader.writeUInt32LE(0x04034b50, 0) // local file header signature
+		localHeader.writeUInt16LE(20, 4) // version needed to extract
+		localHeader.writeUInt16LE(0, 6) // flags
+		localHeader.writeUInt16LE(0, 8) // method: STORE
 		localHeader.writeUInt16LE(now.time, 10)
 		localHeader.writeUInt16LE(now.date, 12)
 		localHeader.writeUInt32LE(crc, 14)
-		localHeader.writeUInt32LE(size, 18)
-		localHeader.writeUInt32LE(size, 22)
+		localHeader.writeUInt32LE(size, 18) // compressed size (= size for STORE)
+		localHeader.writeUInt32LE(size, 22) // uncompressed size
 		localHeader.writeUInt16LE(nameBuf.length, 26)
-		localHeader.writeUInt16LE(0, 28)
+		localHeader.writeUInt16LE(0, 28) // extra field length
 
 		localParts.push(localHeader, nameBuf, data)
 
 		const centralHeader = Buffer.alloc(46)
-		centralHeader.writeUInt32LE(0x02014b50, 0)
-		centralHeader.writeUInt16LE(20, 4)
-		centralHeader.writeUInt16LE(20, 6)
-		centralHeader.writeUInt16LE(0, 8)
-		centralHeader.writeUInt16LE(0, 10)
+		centralHeader.writeUInt32LE(0x02014b50, 0) // central directory signature
+		centralHeader.writeUInt16LE(20, 4) // version made by
+		centralHeader.writeUInt16LE(20, 6) // version needed to extract
+		centralHeader.writeUInt16LE(0, 8) // flags
+		centralHeader.writeUInt16LE(0, 10) // method: STORE
 		centralHeader.writeUInt16LE(now.time, 12)
 		centralHeader.writeUInt16LE(now.date, 14)
 		centralHeader.writeUInt32LE(crc, 16)
 		centralHeader.writeUInt32LE(size, 20)
 		centralHeader.writeUInt32LE(size, 24)
 		centralHeader.writeUInt16LE(nameBuf.length, 28)
-		centralHeader.writeUInt16LE(0, 30)
-		centralHeader.writeUInt16LE(0, 32)
-		centralHeader.writeUInt16LE(0, 34)
-		centralHeader.writeUInt16LE(0, 36)
-		centralHeader.writeUInt32LE(0, 38)
-		centralHeader.writeUInt32LE(offset, 42)
+		centralHeader.writeUInt16LE(0, 30) // extra field length
+		centralHeader.writeUInt16LE(0, 32) // comment length
+		centralHeader.writeUInt16LE(0, 34) // disk number
+		centralHeader.writeUInt16LE(0, 36) // internal attributes
+		centralHeader.writeUInt32LE(0, 38) // external attributes
+		centralHeader.writeUInt32LE(offset, 42) // offset of local header
 
 		centralParts.push(centralHeader, nameBuf)
 
@@ -84,14 +94,14 @@ export const createZip = (entries: ZipEntry[]): Buffer => {
 
 	const centralDir = Buffer.concat(centralParts)
 	const endRecord = Buffer.alloc(22)
-	endRecord.writeUInt32LE(0x06054b50, 0)
-	endRecord.writeUInt16LE(0, 4)
-	endRecord.writeUInt16LE(0, 6)
-	endRecord.writeUInt16LE(entries.length, 8)
-	endRecord.writeUInt16LE(entries.length, 10)
+	endRecord.writeUInt32LE(0x06054b50, 0) // end of central directory signature
+	endRecord.writeUInt16LE(0, 4) // disk number
+	endRecord.writeUInt16LE(0, 6) // disk of central directory
+	endRecord.writeUInt16LE(entries.length, 8) // entries on this disk
+	endRecord.writeUInt16LE(entries.length, 10) // total entries
 	endRecord.writeUInt32LE(centralDir.length, 12)
-	endRecord.writeUInt32LE(offset, 16)
-	endRecord.writeUInt16LE(0, 20)
+	endRecord.writeUInt32LE(offset, 16) // offset of central directory
+	endRecord.writeUInt16LE(0, 20) // comment length
 
 	return Buffer.concat([...localParts, centralDir, endRecord])
 }

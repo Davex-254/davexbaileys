@@ -1,7 +1,7 @@
+import { proto } from 'protococktail'
 import { pipeline } from 'stream/promises'
 import { promisify } from 'util'
 import { createInflate, inflate } from 'zlib'
-import { proto } from '../../WAProto/index.js'
 import type { Chat, Contact, LIDMapping, WAMessage } from '../Types'
 import { WAMessageStubType } from '../Types'
 import { isHostedLidUser, isHostedPnUser, isLidUser, isPnUser } from '../WABinary'
@@ -15,6 +15,8 @@ const inflatePromise = promisify(inflate)
 const extractPnFromMessages = (messages: proto.IHistorySyncMsg[]): string | undefined => {
 	for (const msgItem of messages) {
 		const message = msgItem.message
+		// Only extract from outgoing messages (fromMe: true) in 1:1 chats
+		// because userReceipt.userJid is the recipient's JID
 		if (!message?.key?.fromMe || !message.userReceipt?.length) {
 			continue
 		}
@@ -28,8 +30,14 @@ const extractPnFromMessages = (messages: proto.IHistorySyncMsg[]): string | unde
 	return undefined
 }
 
-export const downloadHistory = async (msg: proto.Message.IHistorySyncNotification, options: RequestInit) => {
-	const stream = await downloadContentFromMessage(msg, 'md-msg-hist', { options })
+export const downloadHistory = async (
+	msg: proto.Message.IHistorySyncNotification,
+	options: RequestInit,
+	host?: string
+) => {
+	const stream = await downloadContentFromMessage(msg, 'md-msg-hist', { options, host })
+	// Pipe decrypted stream directly through zlib inflate
+	// This avoids allocating an intermediate buffer for the compressed data
 	const inflater = createInflate()
 	const chunks: Buffer[] = []
 	inflater.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -48,6 +56,7 @@ export const processHistoryMessage = (item: proto.IHistorySync, logger?: ILogger
 
 	logger?.trace({ progress: item.progress }, 'processing history of type ' + item.syncType?.toString())
 
+	// Extract LID-PN mappings for all sync types
 	for (const m of item.phoneNumberToLidMappings || []) {
 		if (m.lidJid && m.pnJid) {
 			lidPnMappings.push({ lid: m.lidJid, pn: m.pnJid })
@@ -76,6 +85,7 @@ export const processHistoryMessage = (item: proto.IHistorySync, logger?: ILogger
 				} else if (isPn && chat.lidJid) {
 					lidPnMappings.push({ lid: chat.lidJid, pn: chatId })
 				} else if (isLid && !chat.pnJid) {
+					// Fallback: extract PN from userReceipt in messages when pnJid is missing
 					const pnFromReceipt = extractPnFromMessages(chat.messages || [])
 					if (pnFromReceipt) {
 						lidPnMappings.push({ lid: chatId, pn: pnFromReceipt })
@@ -90,6 +100,7 @@ export const processHistoryMessage = (item: proto.IHistorySync, logger?: ILogger
 					messages.push(message)
 
 					if (!chat.messages?.length) {
+						// keep only the most recent message in the chat array
 						chat.messages = [{ message }]
 					}
 
@@ -126,6 +137,7 @@ export const processHistoryMessage = (item: proto.IHistorySync, logger?: ILogger
 		contacts,
 		messages,
 		lidPnMappings,
+		pastParticipants: item.pastParticipants,
 		syncType: item.syncType,
 		progress: item.progress
 	}
@@ -134,13 +146,14 @@ export const processHistoryMessage = (item: proto.IHistorySync, logger?: ILogger
 export const downloadAndProcessHistorySyncNotification = async (
 	msg: proto.Message.IHistorySyncNotification,
 	options: RequestInit,
-	logger?: ILogger
+	logger?: ILogger,
+	host?: string
 ) => {
 	let historyMsg: proto.HistorySync
 	if (msg.initialHistBootstrapInlinePayload) {
 		historyMsg = proto.HistorySync.decode(await inflatePromise(msg.initialHistBootstrapInlinePayload))
 	} else {
-		historyMsg = await downloadHistory(msg, options)
+		historyMsg = await downloadHistory(msg, options, host)
 	}
 
 	return processHistoryMessage(historyMsg, logger)

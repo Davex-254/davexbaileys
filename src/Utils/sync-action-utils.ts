@@ -1,5 +1,5 @@
-import { proto } from '../../WAProto/index.js'
-import type { BaileysEventEmitter, BaileysEventMap, Contact } from '../Types'
+import { proto } from 'protococktail'
+import type { BaileysEventMap, Contact } from '../Types'
 import { isLidUser, isPnUser } from '../WABinary'
 import type { ILogger } from './logger'
 
@@ -15,6 +15,10 @@ export type LidMappingUpdateResult = {
 
 export type SyncActionResult = ContactsUpsertResult | LidMappingUpdateResult
 
+/**
+ * Process contactAction and return events to emit.
+ * Pure function - no side effects.
+ */
 export const processContactAction = (
 	action: proto.SyncActionValue.IContactAction,
 	id: string | undefined,
@@ -32,8 +36,10 @@ export const processContactAction = (
 
 	const lidJid = action.lidJid
 	const idIsPn = isPnUser(id)
+	// PN is in index[1], not in contactAction.pnJid which is usually null
 	const phoneNumber = idIsPn ? id : action.pnJid || undefined
 
+	// Always emit contacts.upsert
 	results.push({
 		event: 'contacts.upsert',
 		data: [
@@ -47,6 +53,7 @@ export const processContactAction = (
 		]
 	})
 
+	// Emit lid-mapping.update if we have valid LID-PN pair
 	if (lidJid && isLidUser(lidJid) && idIsPn) {
 		results.push({
 			event: 'lid-mapping.update',
@@ -57,7 +64,12 @@ export const processContactAction = (
 	return results
 }
 
-export const emitSyncActionResults = (ev: BaileysEventEmitter, results: SyncActionResult[]): void => {
+interface ContactEventSink {
+	emit(event: 'contacts.upsert', data: ContactsUpsertResult['data']): boolean
+	emit(event: 'lid-mapping.update', data: LidMappingUpdateResult['data']): boolean
+}
+
+export const emitSyncActionResults = (ev: ContactEventSink, results: SyncActionResult[]): void => {
 	for (const result of results) {
 		if (result.event === 'contacts.upsert') {
 			ev.emit('contacts.upsert', result.data)
