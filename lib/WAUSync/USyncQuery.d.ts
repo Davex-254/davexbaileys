@@ -26,7 +26,6 @@ export declare class USyncQuery {
     withBotProfileProtocol(): this;
     withLIDProtocol(): this;
     withUsernameProtocol(): this;
-    withPictureProtocol(type?: 'image' | 'preview'): this;
+    /** the MEX text-status store, distinct from the legacy About `withStatusProtocol` reads */
     withTextStatusProtocol(): this;
 }
-//# sourceMappingURL=USyncQuery.d.ts.map
