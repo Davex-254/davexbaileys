@@ -7,6 +7,8 @@ export type GroupParticipant = Contact & {
 	admin?: 'admin' | 'superadmin' | null
 }
 
+export type GroupMemberShareHistoryMode = 'admin_share' | 'all_member_share'
+
 export type ParticipantAction = 'add' | 'remove' | 'promote' | 'demote' | 'modify'
 
 export type RequestJoinAction = 'created' | 'revoked' | 'rejected'
@@ -37,6 +39,7 @@ export interface GroupMetadata {
 	restrict?: boolean
 	announce?: boolean
 	memberAddMode?: boolean
+	memberShareGroupHistoryMode?: GroupMemberShareHistoryMode
 	joinApprovalMode?: boolean
 	isCommunity?: boolean
 	isCommunityAnnounce?: boolean
