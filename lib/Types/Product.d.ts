@@ -36,7 +36,9 @@ export type ProductBase = {
     isHidden?: boolean;
 };
 export type ProductCreate = ProductBase & {
+    /** ISO country code for product origin. Set to undefined for no country */
     originCountryCode: string | undefined;
+    /** images of the product */
     images: WAMediaUpload[];
 };
 export type ProductUpdate = Omit<ProductCreate, 'originCountryCode'>;
@@ -68,8 +70,9 @@ export type OrderDetails = {
 };
 export type CatalogCursor = string;
 export type GetCatalogOptions = {
+    /** cursor to start from */
     cursor?: CatalogCursor;
+    /** number of products to fetch */
     limit?: number;
     jid?: string;
 };
-//# sourceMappingURL=Product.d.ts.map

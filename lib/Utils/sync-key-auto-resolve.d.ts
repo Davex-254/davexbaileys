@@ -7,4 +7,3 @@ export type SyncKeyAutoResolveDeps = {
     logger?: Pick<ILogger, 'warn'>;
 };
 export declare const makeSyncKeyAutoResolver: (deps: SyncKeyAutoResolveDeps) => () => Promise<SyncKeyAutoResolveResult>;
-//# sourceMappingURL=sync-key-auto-resolve.d.ts.map

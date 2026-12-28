@@ -314,4 +314,3 @@ declare class AIRich extends BaseBuilder {
     };
 }
 export { VERSION, Button, ButtonV2, Carousel, AIRich, Toolkit };
-//# sourceMappingURL=index.d.ts.map
