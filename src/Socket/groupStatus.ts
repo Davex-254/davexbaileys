@@ -1,6 +1,6 @@
 
 import crypto from 'crypto'
-import { proto } from 'protococktail'
+import { proto } from '../../WAProto/index.js'
 import {
         delay,
         encodeWAMessage,

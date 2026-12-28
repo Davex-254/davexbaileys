@@ -20,12 +20,7 @@ export class USyncUsernameProtocol implements USyncQueryProtocol {
 	parser(node: BinaryNode): string | null {
 		if (node.tag === 'username') {
 			assertNodeErrorFree(node)
-			// the decoder returns raw text as a Buffer
-			if (node.content instanceof Uint8Array) {
-				return Buffer.from(node.content).toString('utf-8') || null
-			}
-
-			return typeof node.content === 'string' ? node.content || null : null
+			return typeof node.content === 'string' ? node.content : null
 		}
 
 		return null

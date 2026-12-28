@@ -1,4 +1,4 @@
-import { proto } from 'protococktail'
+import { proto } from '../../../WAProto/index.js'
 import { makeLtHashGenerator } from '../../Utils/chat-utils'
 
 const SET = proto.SyncdMutation.SyncdOperation.SET

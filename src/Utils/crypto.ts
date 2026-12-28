@@ -1,35 +1,44 @@
-import { calculateAgreement, calculateSignature, generateKeyPair, verifySignature } from 'baileys-core'
-import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'crypto'
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, hkdfSync } from 'crypto'
+import * as curve from 'libsignal/src/curve'
 import { KEY_BUNDLE_TYPE } from '../Defaults'
 import type { KeyPair } from '../Types'
-export { md5, hkdf } from 'baileys-core'
 
-// insure browser & node compatibility
+export function md5(buffer: Buffer | Uint8Array) {
+	return createHash('md5').update(buffer).digest()
+}
+
+export function hkdf(
+	buffer: Uint8Array | Buffer,
+	expandedLength: number,
+	info: { salt?: Buffer | Uint8Array; info?: string | Buffer | Uint8Array } = {}
+): Buffer {
+	const salt = info.salt ? Buffer.from(info.salt) : Buffer.alloc(0)
+	const infoBuf = info.info ? Buffer.from(info.info) : Buffer.alloc(0)
+	return Buffer.from(hkdfSync('sha256', buffer, salt, infoBuf, expandedLength))
+}
+
 const { subtle } = globalThis.crypto
 
-/** prefix version byte to the pub keys, required for some curve crypto functions */
 export const generateSignalPubKey = (pubKey: Uint8Array | Buffer) =>
 	pubKey.length === 33 ? pubKey : Buffer.concat([KEY_BUNDLE_TYPE, pubKey])
 
 export const Curve = {
 	generateKeyPair: (): KeyPair => {
-		const { pubKey, privKey } = generateKeyPair()
+		const { pubKey, privKey } = curve.generateKeyPair()
 		return {
 			private: Buffer.from(privKey),
-			// remove version byte
 			public: Buffer.from(pubKey.slice(1))
 		}
 	},
 	sharedKey: (privateKey: Uint8Array, publicKey: Uint8Array) => {
-		const shared = calculateAgreement(generateSignalPubKey(publicKey), privateKey)
+		const shared = curve.calculateAgreement(generateSignalPubKey(publicKey), privateKey)
 		return Buffer.from(shared)
 	},
-	sign: (privateKey: Uint8Array, buf: Uint8Array) => Buffer.from(calculateSignature(privateKey, buf)),
+	sign: (privateKey: Uint8Array, buf: Uint8Array) => curve.calculateSignature(privateKey, buf),
 	verify: (pubKey: Uint8Array, message: Uint8Array, signature: Uint8Array) => {
 		try {
-			// verifySignature returns false for a well-formed but wrong signature
-			// and only throws on malformed input, so the result has to be returned.
-			return verifySignature(generateSignalPubKey(pubKey), message, signature)
+			curve.verifySignature(generateSignalPubKey(pubKey), message, signature)
+			return true
 		} catch (error) {
 			return false
 		}
@@ -47,33 +56,18 @@ export const signedKeyPair = (identityKeyPair: KeyPair, keyId: number) => {
 
 const GCM_TAG_LENGTH = 128 >> 3
 
-/**
- * encrypt AES 256 GCM;
- * where the tag tag is suffixed to the ciphertext
- * */
 export function aesEncryptGCM(plaintext: Uint8Array, key: Uint8Array, iv: Uint8Array, additionalData: Uint8Array) {
 	const cipher = createCipheriv('aes-256-gcm', key, iv)
 	cipher.setAAD(additionalData)
 	return Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()])
 }
 
-/**
- * decrypt AES 256 GCM;
- * where the auth tag is suffixed to the ciphertext
- * */
 export function aesDecryptGCM(ciphertext: Uint8Array, key: Uint8Array, iv: Uint8Array, additionalData: Uint8Array) {
-	if (ciphertext.length < GCM_TAG_LENGTH) {
-		throw new Error(`Invalid AES-GCM ciphertext: expected at least ${GCM_TAG_LENGTH} bytes, got ${ciphertext.length}`)
-	}
-
-	const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: GCM_TAG_LENGTH })
-	// decrypt additional adata
-	const enc = ciphertext.subarray(0, ciphertext.length - GCM_TAG_LENGTH)
-	const tag = ciphertext.subarray(ciphertext.length - GCM_TAG_LENGTH)
-	// set additional data
+	const decipher = createDecipheriv('aes-256-gcm', key, iv)
+	const enc = ciphertext.slice(0, ciphertext.length - GCM_TAG_LENGTH)
+	const tag = ciphertext.slice(ciphertext.length - GCM_TAG_LENGTH)
 	decipher.setAAD(additionalData)
 	decipher.setAuthTag(tag)
-
 	return Buffer.concat([decipher.update(enc), decipher.final()])
 }
 
@@ -87,36 +81,27 @@ export function aesDecryptCTR(ciphertext: Uint8Array, key: Uint8Array, iv: Uint8
 	return Buffer.concat([decipher.update(ciphertext), decipher.final()])
 }
 
-/** decrypt AES 256 CBC; where the IV is prefixed to the buffer */
 export function aesDecrypt(buffer: Uint8Array, key: Uint8Array) {
-	return aesDecryptWithIV(buffer.subarray(16), key, buffer.subarray(0, 16))
+	return aesDecryptWithIV(buffer.slice(16, buffer.length), key, buffer.slice(0, 16))
 }
 
-/** decrypt AES 256 CBC */
 export function aesDecryptWithIV(buffer: Uint8Array, key: Uint8Array, IV: Uint8Array) {
-	const aes = createDecipheriv('aes-256-cbc', key, IV)
-	return Buffer.concat([aes.update(buffer), aes.final()])
+	const decipher = createDecipheriv('aes-256-cbc', key, IV)
+	return Buffer.concat([decipher.update(buffer), decipher.final()])
 }
 
-// encrypt AES 256 CBC; where a random IV is prefixed to the buffer
-export function aesEncrypt(buffer: Uint8Array, key: Uint8Array) {
+export function aesEncrypt(buffer: Uint8Array | Buffer, key: Uint8Array | Buffer) {
 	const IV = randomBytes(16)
-	const aes = createCipheriv('aes-256-cbc', key, IV)
-	return Buffer.concat([IV, aes.update(buffer), aes.final()]) // prefix IV to the buffer
+	const cipher = createCipheriv('aes-256-cbc', key, IV)
+	return Buffer.concat([IV, cipher.update(buffer), cipher.final()])
 }
 
-// encrypt AES 256 CBC with a given IV
 export function aesEncrypWithIV(buffer: Buffer, key: Buffer, IV: Buffer) {
-	const aes = createCipheriv('aes-256-cbc', key, IV)
-	return Buffer.concat([aes.update(buffer), aes.final()]) // prefix IV to the buffer
+	const cipher = createCipheriv('aes-256-cbc', key, IV)
+	return Buffer.concat([cipher.update(buffer), cipher.final()])
 }
 
-// sign HMAC using SHA 256
-export function hmacSign(
-	buffer: Buffer | Uint8Array,
-	key: Buffer | Uint8Array,
-	variant: 'sha256' | 'sha512' = 'sha256'
-) {
+export function hmacSign(buffer: Buffer | Uint8Array, key: Buffer | Uint8Array, variant: 'sha256' | 'sha512' = 'sha256') {
 	return createHmac(variant, key).update(buffer).digest()
 }
 
@@ -125,17 +110,19 @@ export function sha256(buffer: Buffer) {
 }
 
 export async function derivePairingCodeKey(pairingCode: string, salt: Buffer): Promise<Buffer> {
-	// Convert inputs to formats Web Crypto API can work with
+	// Must match WhatsApp's pairing protocol (and upstream Baileys):
+	// the phone derives this key with PBKDF2 to unwrap the companion
+	// ephemeral key. Deriving with HKDF instead produces a different
+	// key, so the phone can never decrypt it and pairing always fails
+	// (QR pairing does not use this function, so QR still works).
 	const encoder = new TextEncoder()
 	const pairingCodeBuffer = encoder.encode(pairingCode)
 	const saltBuffer = new Uint8Array(salt instanceof Uint8Array ? salt : new Uint8Array(salt))
 
-	// Import the pairing code as key material
 	const keyMaterial = await subtle.importKey('raw', pairingCodeBuffer as BufferSource, { name: 'PBKDF2' }, false, [
 		'deriveBits'
 	])
 
-	// Derive bits using PBKDF2 with the same parameters
 	// 2 << 16 = 131,072 iterations
 	const derivedBits = await subtle.deriveBits(
 		{
@@ -145,7 +132,7 @@ export async function derivePairingCodeKey(pairingCode: string, salt: Buffer): P
 			hash: 'SHA-256'
 		},
 		keyMaterial,
-		32 * 8 // 32 bytes * 8 = 256 bits
+		32 * 8
 	)
 
 	return Buffer.from(derivedBits)

@@ -1,6 +1,6 @@
 import { Boom } from '@hapi/boom'
 import { createHash } from 'crypto'
-import { proto } from 'protococktail'
+import { proto } from '../../WAProto/index.js'
 import {
 	KEY_BUNDLE_TYPE,
 	WA_ADV_ACCOUNT_SIG_PREFIX,
@@ -35,9 +35,8 @@ const getUserAgent = (config: SocketConfig): proto.ClientPayload.IUserAgent => {
 	}
 }
 
-// WhatsApp closes a WEB client that claims DARWIN with a 428 before it sends a QR,
-// so macOS Desktop stays on WEB_BROWSER. The full sync request is in the device props.
 const PLATFORM_MAP = {
+	'Mac OS': proto.ClientPayload.WebInfo.WebSubPlatform.DARWIN,
 	Windows: proto.ClientPayload.WebInfo.WebSubPlatform.WIN_HYBRID
 }
 
@@ -80,7 +79,6 @@ export const generateLoginNode = (userJid: string, config: SocketConfig): proto.
 		pull: true,
 		username: +user,
 		device: device,
-		// TODO: investigate (hard set as false atm)
 		lidDbMigrated: false
 	}
 	return proto.ClientPayload.fromObject(payload)
@@ -102,8 +100,6 @@ export const generateRegistrationNode = (
 	{ registrationId, signedPreKey, signedIdentityKey }: SignalCreds,
 	config: SocketConfig
 ) => {
-	// the app version needs to be md5 hashed
-	// and passed in
 	const appVersionBuf = createHash('md5')
 		.update(config.version.join('.')) // join as string
 		.digest()
@@ -125,7 +121,7 @@ export const generateRegistrationNode = (
 			supportFbidBotChatHistory: true,
 			supportAddOnHistorySyncMigration: undefined,
 			supportMessageAssociation: true,
-			supportGroupHistory: true,
+			supportGroupHistory: false,
 			onDemandReady: undefined,
 			supportGuestChat: undefined
 		},
@@ -256,8 +252,6 @@ export const configureSuccessfulPairing = (
 
 export const encodeSignedDeviceIdentity = (account: proto.IADVSignedDeviceIdentity, includeSignatureKey: boolean) => {
 	account = { ...account }
-	// set to null if we are not to include the signature key
-	// or if we are including the signature key but it is empty
 	if (!includeSignatureKey || !account.accountSignatureKey?.length) {
 		account.accountSignatureKey = null
 	}

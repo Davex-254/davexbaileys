@@ -1,19 +1,8 @@
 import { Boom } from '@hapi/boom'
-import { proto } from 'protococktail'
-import type {
-	GroupAdminReport,
-	GroupCreateOptions,
-	GroupMemberShareHistoryMode,
-	GroupMetadata,
-	GroupParticipant,
-	MetaAIGroupAddResult,
-	MetaAIGroupRemoveResult,
-	ParticipantAction,
-	SocketConfig,
-	WAMessageKey
-} from '../Types'
-import { QueryIds, WAMessageAddressingMode, WAMessageStubType, XWAPaths } from '../Types'
-import { generateMessageIDV2, getGroupMetadataUsernames, unixTimestampSeconds } from '../Utils'
+import { proto } from '../../WAProto/index.js'
+import type { GroupMetadata, GroupParticipant, ParticipantAction, SocketConfig, WAMessageKey } from '../Types'
+import { WAMessageAddressingMode, WAMessageStubType } from '../Types'
+import { generateMessageIDV2, unixTimestampSeconds } from '../Utils'
 import {
 	type BinaryNode,
 	getBinaryNodeChild,
@@ -24,15 +13,33 @@ import {
 	isPnUser,
 	jidDecode,
 	jidEncode,
-	jidNormalizedUser,
-	META_AI_BOT_JID
+	jidNormalizedUser
 } from '../WABinary'
 import { makeChatsSocket } from './chats'
-import { executeWMexQuery } from './mex'
+
+const META_AI_BOT_JID = '867051314767696@bot'
+
+/** Result of `addMetaAIToGroup()`. `status` is the raw per-participant server code. */
+export interface MetaAIGroupAddResult {
+	/** raw server status, e.g. '200' added, '409' already a member, '403' refused, '401' not admin */
+	status: string
+	/** true when this call added Meta AI (status '200') */
+	added: boolean
+	/** true when Meta AI was already in the group (status '409') */
+	alreadyMember: boolean
+}
+
+/** Result of `removeMetaAIFromGroup()`. `status` is the raw per-participant server code. */
+export interface MetaAIGroupRemoveResult {
+	/** raw server status, e.g. '200' removed, '401' not admin */
+	status: string
+	/** true when this call removed Meta AI (status '200') */
+	removed: boolean
+}
 
 export const makeGroupsSocket = (config: SocketConfig) => {
 	const sock = makeChatsSocket(config)
-	const { authState, ev, query, upsertMessage, learnUsernames } = sock
+	const { authState, ev, query, upsertMessage } = sock
 
 	const groupQuery = async (jid: string, type: 'get' | 'set', content: BinaryNode[]) =>
 		query({
@@ -47,9 +54,7 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 
 	const groupMetadata = async (jid: string) => {
 		const result = await groupQuery(jid, 'get', [{ tag: 'query', attrs: { request: 'interactive' } }])
-		const metadata = extractGroupMetadata(result)
-		learnUsernames(getGroupMetadataUsernames(metadata))
-		return metadata
+		return extractGroupMetadata(result)
 	}
 
 	const groupFetchAllParticipating = async () => {
@@ -82,11 +87,9 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 					content: [groupNode]
 				})
 				data[meta.id] = meta
-				learnUsernames(getGroupMetadataUsernames(meta))
 			}
 		}
 
-		// TODO: properly parse LID / PN DATA
 		sock.ev.emit('groups.update', Object.values(data))
 
 		return data
@@ -105,8 +108,8 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 		])
 		const node = getBinaryNodeChild(result, action)
 		const participantsAffected = getBinaryNodeChildren(node, 'participant')
-		// in LID groups `jid` is the participant's LID; WASmaxInGroupsPhoneNumberMixin reads the
-		// PN from `phone_number` on every add/remove/promote/demote result
+		// in LID groups `jid` is the participant's LID; the PN rides on
+		// `phone_number` on every add/remove/promote/demote result
 		return participantsAffected.map(p => {
 			return {
 				status: p.attrs.error || '200',
@@ -124,12 +127,11 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 	}
 
 	/**
-	 * Adds Meta AI (`META_AI_BOT_JID`) to a group as a participant, the same
-	 * way the phone's group-info "Add Meta AI" does. The linked account
-	 * generally needs to be a group admin. Availability is account/region
-	 * gated by WhatsApp; a refusal comes back as a non-'200' status rather
-	 * than a throw. Live-proven 2026-12-22: '200' on add, '409' when Meta AI
-	 * was already a member.
+	 * Adds Meta AI to a group as a participant, the same way the phone's
+	 * group-info "Add Meta AI" does. The linked account generally needs to
+	 * be a group admin. Availability is account/region gated by WhatsApp;
+	 * a refusal comes back as a non-'200' status rather than a throw
+	 * ('409' when Meta AI was already a member).
 	 */
 	const addMetaAIToGroup = async (jid: string): Promise<MetaAIGroupAddResult> => {
 		assertGroupJid(jid)
@@ -148,14 +150,14 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 
 	/**
 	 * Whether Meta AI is in the group. Heuristic, because the group-info IQ
-	 * omits the `@bot` participant from its participant children (live:
-	 * size 3, 2 listed) — so `groupMetadata().participants` never contains
-	 * it. Returns true when a listed participant matches the bot identity
-	 * (directly, or a LID whose phone number is the bot's), or when the
-	 * server-reported `size` exceeds the listed participant count. The
-	 * size check can false-positive if WhatsApp ever hides a different
-	 * participant the same way; for certainty, `addMetaAIToGroup()`'s
-	 * '409' alreadyMember is the server's own answer.
+	 * omits the `@bot` participant from its participant children, so
+	 * `groupMetadata().participants` may never contain it. Returns true
+	 * when a listed participant matches the bot identity (directly, or a
+	 * LID whose phone number is the bot's), or when the server-reported
+	 * `size` exceeds the listed participant count. The size check can
+	 * false-positive if WhatsApp ever hides a different participant the
+	 * same way; for certainty, `addMetaAIToGroup()`'s '409'
+	 * alreadyMember is the server's own answer.
 	 */
 	const isMetaAIInGroup = async (jid: string): Promise<boolean> => {
 		assertGroupJid(jid)
@@ -184,20 +186,8 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 	return {
 		...sock,
 		groupMetadata,
-		groupCreate: async (subject: string, participants: string[], options: GroupCreateOptions = {}) => {
+		groupCreate: async (subject: string, participants: string[]) => {
 			const key = generateMessageIDV2()
-			const content: BinaryNode[] = participants.map(jid => ({
-				tag: 'participant',
-				attrs: { jid }
-			}))
-			if (options.memberShareGroupHistoryMode) {
-				content.push({
-					tag: 'member_share_group_history_mode',
-					attrs: {},
-					content: options.memberShareGroupHistoryMode
-				})
-			}
-
 			const result = await groupQuery('@g.us', 'set', [
 				{
 					tag: 'create',
@@ -205,7 +195,10 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 						subject,
 						key
 					},
-					content
+					content: participants.map(jid => ({
+						tag: 'participant',
+						attrs: { jid }
+					}))
 				}
 			])
 			return extractGroupMetadata(result)
@@ -298,12 +291,6 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 			return result?.attrs.jid
 		},
 
-		/**
-		 * revoke a v4 invite for someone
-		 * @param groupJid group jid
-		 * @param invitedJid jid of person you invited
-		 * @returns true if successful
-		 */
 		groupRevokeInviteV4: async (groupJid: string, invitedJid: string) => {
 			const result = await groupQuery(groupJid, 'set', [
 				{ tag: 'revoke', attrs: {}, content: [{ tag: 'participant', attrs: { jid: invitedJid } }] }
@@ -311,11 +298,6 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 			return !!result
 		},
 
-		/**
-		 * accept a GroupInviteMessage
-		 * @param key the key of the invite message, or optionally only provide the jid of the person who sent the invite
-		 * @param inviteMessage the message to accept
-		 */
 		groupAcceptInviteV4: ev.createBufferedFunction(
 			async (key: string | WAMessageKey, inviteMessage: proto.Message.IGroupInviteMessage) => {
 				key = typeof key === 'string' ? { remoteJid: key } : key
@@ -330,10 +312,7 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 					}
 				])
 
-				// if we have the full message key
-				// update the invite message to be expired
 				if (key.id) {
-					// create new invite message that is expired
 					inviteMessage = proto.Message.GroupInviteMessage.fromObject(inviteMessage)
 					inviteMessage.inviteExpiration = 0
 					inviteMessage.inviteCode = ''
@@ -349,7 +328,6 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 					])
 				}
 
-				// generate the group add message
 				await upsertMessage(
 					{
 						key: {
@@ -385,47 +363,6 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 		groupMemberAddMode: async (jid: string, mode: 'admin_add' | 'all_member_add') => {
 			await groupQuery(jid, 'set', [{ tag: 'member_add_mode', attrs: {}, content: mode }])
 		},
-		groupAllowAdminReports: async (jid: string, allow: boolean) => {
-			await groupQuery(jid, 'set', [{ tag: allow ? 'allow_admin_reports' : 'not_allow_admin_reports', attrs: {} }])
-		},
-		/** Fetches the messages members reported to the group admins. */
-		groupFetchAdminReports: async (jid: string): Promise<GroupAdminReport[]> => {
-			const result = await groupQuery(jid, 'get', [{ tag: 'reports', attrs: {} }])
-			return extractGroupAdminReports(result)
-		},
-		/** Reports a group message to the group admins. */
-		groupReportMessageToAdmins: async (jid: string, messageId: string) => {
-			if (!messageId) {
-				throw new Boom('messageId is required', { statusCode: 400 })
-			}
-
-			await groupQuery(jid, 'set', [
-				{ tag: 'reports', attrs: {}, content: [{ tag: 'report', attrs: { message_id: messageId } }] }
-			])
-		},
-		/**
-		 * Sets who may send the recent message history to new members.
-		 * WA Web changes this with the MEX mutation WAWebMexUpdateGroupPropertyJobMutation.
-		 */
-		groupMemberShareHistoryMode: async (jid: string, mode: 'admin_share' | 'all_member_share') => {
-			const result = await executeWMexQuery<{ id?: string; state?: string } | null>(
-				{
-					group_id: jid,
-					update: { member_share_group_history_mode: mode === 'all_member_share' ? 'ALL_MEMBER_SHARE' : 'ADMIN_SHARE' }
-				},
-				QueryIds.GROUP_UPDATE_PROPERTY,
-				XWAPaths.xwa2_group_update_property,
-				sock.query,
-				sock.generateMessageTag
-			)
-			// WAWebMexUpdateGroupPropertyJob: any state other than ACTIVE is a failure
-			if (result?.state && result.state !== 'ACTIVE') {
-				throw new Boom(`group property update failed, group is in ${result.state} state`, {
-					statusCode: 405,
-					data: result
-				})
-			}
-		},
 		groupJoinApprovalMode: async (jid: string, mode: 'on' | 'off') => {
 			await groupQuery(jid, 'set', [
 				{ tag: 'membership_approval_mode', attrs: {}, content: [{ tag: 'group_join', attrs: { state: mode } }] }
@@ -438,7 +375,6 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 export const extractGroupMetadata = (result: BinaryNode) => {
 	const group = getBinaryNodeChild(result, 'group')
 	if (!group) {
-		// Mirror WAWeb: surface server/client errors with their code+text instead of crashing.
 		const errorNode = getBinaryNodeChild(result, 'error')
 		if (errorNode) {
 			const code = errorNode.attrs.code ? +errorNode.attrs.code : 500
@@ -472,9 +408,6 @@ export const extractGroupMetadata = (result: BinaryNode) => {
 	const groupId = group.attrs.id.includes('@') ? group.attrs.id : jidEncode(group.attrs.id, 'g.us')
 	const eph = getBinaryNodeChild(group, 'ephemeral')?.attrs.expiration
 	const memberAddMode = getBinaryNodeChildString(group, 'member_add_mode') === 'all_member_add'
-	const memberShareGroupHistoryMode = getBinaryNodeChildString(group, 'member_share_group_history_mode') as
-		| GroupMemberShareHistoryMode
-		| undefined
 	const metadata: GroupMetadata = {
 		id: groupId,
 		notify: group.attrs.notify,
@@ -499,15 +432,11 @@ export const extractGroupMetadata = (result: BinaryNode) => {
 		linkedParent: getBinaryNodeChild(group, 'linked_parent')?.attrs.jid || undefined,
 		restrict: !!getBinaryNodeChild(group, 'locked'),
 		announce: !!getBinaryNodeChild(group, 'announcement'),
-		allowAdminReports: !!getBinaryNodeChild(group, 'allow_admin_reports'),
 		isCommunity: !!getBinaryNodeChild(group, 'parent'),
 		isCommunityAnnounce: !!getBinaryNodeChild(group, 'default_sub_group'),
-		suspended: !!getBinaryNodeChild(group, 'suspended'),
 		joinApprovalMode: !!getBinaryNodeChild(group, 'membership_approval_mode'),
 		memberAddMode,
-		...(memberShareGroupHistoryMode ? { memberShareGroupHistoryMode } : {}),
 		participants: getBinaryNodeChildren(group, 'participant').map(({ attrs }) => {
-			// TODO: Store LID MAPPINGS
 			return {
 				id: attrs.jid!,
 				phoneNumber: isLidUser(attrs.jid) && isPnUser(attrs.phone_number) ? attrs.phone_number : undefined,
@@ -519,25 +448,6 @@ export const extractGroupMetadata = (result: BinaryNode) => {
 		ephemeralDuration: eph ? +eph : undefined
 	}
 	return metadata
-}
-
-export const extractGroupAdminReports = (result: BinaryNode): GroupAdminReport[] => {
-	const reportsNode = getBinaryNodeChild(result, 'reports')
-	if (!reportsNode) {
-		return []
-	}
-
-	return getBinaryNodeChildren(reportsNode, 'report')
-		.filter(node => node.attrs.message_id)
-		.map(node => ({
-			messageId: node.attrs.message_id!,
-			reporters: getBinaryNodeChildren(node, 'reporter')
-				.filter(child => child.attrs.jid)
-				.map(child => ({
-					jid: child.attrs.jid!,
-					timestamp: Number(child.attrs.timestamp) || 0
-				}))
-		}))
 }
 
 export type GroupsSocket = ReturnType<typeof makeGroupsSocket>

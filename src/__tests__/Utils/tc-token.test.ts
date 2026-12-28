@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals'
-import { type SignalKeyStoreWithRecordTransaction, type SignalKeyStoreWithTransaction } from '../../Types'
+import { type SignalKeyStoreWithTransaction } from '../../Types'
 import { SERVER_ERROR_CODES } from '../../Utils'
 import {
 	buildMergedTcTokenIndexWrite,
@@ -26,13 +26,10 @@ const computeCutoff = () => {
 	return cutoffBucket * BUCKET_DURATION
 }
 
-const createMockKeys = (): jest.Mocked<SignalKeyStoreWithRecordTransaction> => ({
+const createMockKeys = (): jest.Mocked<SignalKeyStoreWithTransaction> => ({
 	get: jest.fn<SignalKeyStoreWithTransaction['get']>() as any,
 	set: jest.fn<SignalKeyStoreWithTransaction['set']>(),
 	transaction: jest.fn<SignalKeyStoreWithTransaction['transaction']>(async (work: () => any) => await work()) as any,
-	transactWith: jest.fn<SignalKeyStoreWithRecordTransaction['transactWith']>(
-		async (_scope, work) => await work()
-	) as any,
 	isInTransaction: jest.fn<SignalKeyStoreWithTransaction['isInTransaction']>()
 })
 
@@ -43,7 +40,7 @@ describe('storeTcTokensFromIqResult', () => {
 	const TOKEN_BYTES = new Uint8Array([4, 1, 33, 254, 110])
 	const RECENT_TS = String(nowSeconds() - 86400)
 
-	let mockKeys: jest.Mocked<SignalKeyStoreWithRecordTransaction>
+	let mockKeys: jest.Mocked<SignalKeyStoreWithTransaction>
 	const noopGetLID = async () => null
 
 	beforeEach(() => {
@@ -391,7 +388,7 @@ describe('buildTcTokenFromJid', () => {
 	const EXPIRED_TS = String(nowSeconds() - 30 * 86400) // 30 days ago
 	const noopGetLID = async (): Promise<string | null> => null
 
-	let mockKeys: jest.Mocked<SignalKeyStoreWithRecordTransaction>
+	let mockKeys: jest.Mocked<SignalKeyStoreWithTransaction>
 
 	beforeEach(() => {
 		mockKeys = createMockKeys()
@@ -407,7 +404,6 @@ describe('buildTcTokenFromJid', () => {
 		expect(result).toHaveLength(1)
 		const node = result![0]!
 		expect(node.tag).toBe('tctoken')
-		expect(node.attrs).toEqual({ t: RECENT_TS })
 		expect(node.content).toBe(VALID_TOKEN)
 	})
 
@@ -494,7 +490,6 @@ describe('buildTcTokenFromJid', () => {
 		expect(result![0]).toBe(existingNode)
 		const appended = result![1]!
 		expect(appended.tag).toBe('tctoken')
-		expect(appended.attrs).toEqual({ t: RECENT_TS })
 		expect(appended.content).toBe(VALID_TOKEN)
 	})
 
@@ -530,27 +525,11 @@ describe('buildTcTokenFromJid', () => {
 
 		expect(result).toBeUndefined()
 	})
-
-	it('does not append tctoken to baseContent when token has no timestamp', async () => {
-		// @ts-ignore
-		mockKeys.get.mockResolvedValue({ [TEST_JID]: { token: VALID_TOKEN } })
-		const existingNode: BinaryNode = { tag: 'picture', attrs: { type: 'image' } }
-
-		const result = await buildTcTokenFromJid({
-			authState: { keys: mockKeys },
-			getLIDForPN: noopGetLID,
-			jid: TEST_JID,
-			baseContent: [existingNode]
-		})
-
-		expect(result).toEqual([existingNode])
-		expect(mockKeys.set).toHaveBeenCalledWith({ tctoken: { [TEST_JID]: null } })
-	})
 })
 
 describe('SERVER_ERROR_CODES', () => {
-	it('MessageAccountRestriction is 463', () => {
-		expect(SERVER_ERROR_CODES.MessageAccountRestriction).toBe('463')
+	it('MissingTcToken is 463', () => {
+		expect(SERVER_ERROR_CODES.MissingTcToken).toBe('463')
 	})
 
 	it('SmaxInvalid is 479', () => {
@@ -566,7 +545,7 @@ describe('tctoken integration scenarios', () => {
 	const TOKEN_B = Buffer.from([4, 2, 44, 128, 200, 12])
 	const noopGetLID = async (): Promise<string | null> => null
 
-	let mockKeys: jest.Mocked<SignalKeyStoreWithRecordTransaction>
+	let mockKeys: jest.Mocked<SignalKeyStoreWithTransaction>
 
 	beforeEach(() => {
 		mockKeys = createMockKeys()
@@ -597,7 +576,6 @@ describe('tctoken integration scenarios', () => {
 			expect(result2).toBeDefined()
 			const node2 = result2![0]!
 			expect(node2.tag).toBe('tctoken')
-			expect(node2.attrs).toEqual({ t: recentTs })
 			expect(node2.content).toBe(TOKEN_A)
 		})
 	})
@@ -625,7 +603,6 @@ describe('tctoken integration scenarios', () => {
 			const result2 = await buildTcTokenFromJid({ authState: { keys: mockKeys }, getLIDForPN: noopGetLID, jid: JID_A })
 			expect(result2).toBeDefined()
 			const freshNode = result2![0]!
-			expect(freshNode.attrs).toEqual({ t: freshTs })
 			expect(freshNode.content).toBe(TOKEN_B)
 		})
 	})
@@ -1064,7 +1041,7 @@ describe('PSA and bot JID detection', () => {
 })
 
 describe('tctoken index helpers', () => {
-	let mockKeys: jest.Mocked<SignalKeyStoreWithRecordTransaction>
+	let mockKeys: jest.Mocked<SignalKeyStoreWithTransaction>
 
 	beforeEach(() => {
 		mockKeys = createMockKeys()

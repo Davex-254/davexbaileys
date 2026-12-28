@@ -1,5 +1,5 @@
 import { createHmac } from 'crypto'
-import { proto } from 'protococktail'
+import { proto } from '../../WAProto/index.js'
 import type { WAMessageContent, WAMessageKey } from '../Types'
 import type { BinaryNode } from '../WABinary'
 import { hkdf } from './crypto'
@@ -85,8 +85,7 @@ const compileReportingFields = (fields: readonly ReportingField[]): Map<number, 
 }
 
 const compiledReportingFields = compileReportingFields(reportingFields)
-/** matches protobuf's standard recursion limit */
-const MAX_RECURSION_DEPTH = 100
+const EMPTY_MAP: Map<number, CompiledReportingField> = new Map()
 
 const ENC_SECRET_REPORT_TOKEN = 'Report Token'
 
@@ -122,15 +121,7 @@ const generateMsgSecretKey = (
 
 type FieldBytes = { num: number; bytes: Buffer }
 
-const extractReportingTokenContent = (
-	data: Buffer,
-	cfg: Map<number, CompiledReportingField>,
-	depth = 0
-): Buffer | null => {
-	if (depth > MAX_RECURSION_DEPTH) {
-		return null
-	}
-
+const extractReportingTokenContent = (data: Buffer, cfg: Map<number, CompiledReportingField>): Buffer | null => {
 	const out: FieldBytes[] = []
 	let i = 0
 
@@ -140,16 +131,8 @@ const extractReportingTokenContent = (
 			return null
 		}
 
-		// tags are uint32 and field numbers start at 1
-		if (tag.value > 0xffffffff) {
-			return null
-		}
-
-		const fieldNum = tag.value >>> 3
+		const fieldNum = tag.value >> 3
 		const wireType = tag.value & 0x7
-		if (fieldNum < 1) {
-			return null
-		}
 
 		const fieldStart = i
 		i += tag.bytes
@@ -241,20 +224,18 @@ const extractReportingTokenContent = (
 			}
 
 			const valStart = i + len.bytes
-			if (len.value > data.length - valStart) {
+			const valEnd = valStart + len.value
+			if (valEnd > data.length) {
 				return null
 			}
-
-			const valEnd = valStart + len.value
 
 			if (!fieldCfg) {
 				i = valEnd
 				continue
 			}
 
-			const nextCfg = fieldCfg.m ? compiledReportingFields : fieldCfg.children
-			if (nextCfg) {
-				const sub = extractReportingTokenContent(data.subarray(valStart, valEnd), nextCfg, depth + 1)
+			if (fieldCfg.m || fieldCfg.children) {
+				const sub = extractReportingTokenContent(data.subarray(valStart, valEnd), fieldCfg.children ?? EMPTY_MAP)
 				if (sub === null) {
 					return null
 				}
@@ -290,27 +271,28 @@ const extractReportingTokenContent = (
 
 type Varint = { value: number; bytes: number; ok: boolean }
 
-/** decodes an unsigned varint of up to 10 bytes; values above 2^53 lose precision but stay non-negative */
 const decodeVarint = (buffer: Buffer, offset: number): Varint => {
-	const fail: Varint = { value: 0, bytes: 0, ok: false }
 	let value = 0
-	let multiplier = 1
+	let bytes = 0
+	let shift = 0
 
-	for (let bytes = 1; bytes <= 10 && offset + bytes <= buffer.length; bytes++) {
-		const current = buffer[offset + bytes - 1]!
-		if (bytes === 10 && current > 0x01) {
-			return fail
-		}
+	while (offset + bytes < buffer.length) {
+		const current = buffer[offset + bytes]!
+		value |= (current & 0x7f) << shift
+		bytes++
 
-		value += (current & 0x7f) * multiplier
 		if ((current & 0x80) === 0) {
 			return { value, bytes, ok: true }
 		}
 
-		multiplier *= 128
+		shift += 7
+
+		if (shift > 35) {
+			return { value: 0, bytes: 0, ok: false }
+		}
 	}
 
-	return fail
+	return { value: 0, bytes: 0, ok: false }
 }
 
 const encodeVarint = (value: number): Buffer => {
@@ -326,23 +308,8 @@ const encodeVarint = (value: number): Buffer => {
 	return Buffer.from(parts)
 }
 
-/** reporting token content of an encoded `Message`, or null when it has none (version 2 fields) */
-export const getReportingTokenContent = (messageBytes: Uint8Array) => {
-	const content = extractReportingTokenContent(Buffer.from(messageBytes), compiledReportingFields)
-	return content?.length ? content : null
-}
-
-/** davexbaileys alias: whitelisted-field bytes of an encoded message for spam-report `<raw>` */
 export const extractReportingTokenContentForMessage = (msgProtobuf: Buffer): Buffer | null =>
-	getReportingTokenContent(msgProtobuf)
-
-/** HKDF(messageSecret, stanzaId + senderJid + remoteJid + "Report Token"), WAWebReportingTokenUtils.genReportingTokenKeyFromMessageSecret */
-export const getReportingTokenKey = (
-	messageSecret: Uint8Array,
-	stanzaId: string,
-	senderJid: string,
-	remoteJid: string
-) => generateMsgSecretKey(ENC_SECRET_REPORT_TOKEN, stanzaId, senderJid, remoteJid, messageSecret)
+	extractReportingTokenContent(msgProtobuf, compiledReportingFields)
 
 export const getMessageReportingToken = async (
 	msgProtobuf: Buffer,

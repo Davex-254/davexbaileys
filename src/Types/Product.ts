@@ -3,7 +3,6 @@ import type { WAMediaUpload } from './Message'
 export type CatalogResult = {
 	data: {
 		paging: { cursors: { before: string; after: string } }
-		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		data: any[]
 	}
 }
@@ -38,9 +37,7 @@ export type ProductBase = {
 }
 
 export type ProductCreate = ProductBase & {
-	/** ISO country code for product origin. Set to undefined for no country */
 	originCountryCode: string | undefined
-	/** images of the product */
 	images: WAMediaUpload[]
 }
 
@@ -76,9 +73,7 @@ export type OrderDetails = {
 export type CatalogCursor = string
 
 export type GetCatalogOptions = {
-	/** cursor to start from */
 	cursor?: CatalogCursor
-	/** number of products to fetch */
 	limit?: number
 
 	jid?: string
