@@ -2820,6 +2820,23 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 						// command on a fresh device) — no retry receipt to ourselves
 						// (stream error), instead placeholder-resend PDO from phone.
 						if (msg.key.fromMe) {
+							if (isExcludedPlaceholderNode(node) || isPlaceholderTooOld(msg.messageTimestamp)) {
+								logger.debug({ msgId: msg.key.id }, 'skipping placeholder resend for excluded or old fromMe message')
+								acked = true
+								return sendMessageAck(node)
+							}
+
+							// Gate through the same retry counter as sendRetryReceipt so a
+							// redelivery/history replay cannot re-fire PDO requests: first
+							// attempt only, counter kept in msgRetryCache (1h TTL).
+							const retryParticipant = msg.key.participant ?? msg.key.remoteJid ?? node.attrs.from!
+							const retryCount = await incrementRetryAndGet(msg.key.id!, retryParticipant)
+							if (retryCount !== 1) {
+								logger.debug({ msgId: msg.key.id, retryCount }, 'skipping placeholder resend for fromMe message, already requested')
+								acked = true
+								return sendMessageAck(node)
+							}
+
 							const cleanKey: proto.IMessageKey = {
 								remoteJid: msg.key.remoteJid,
 								fromMe: msg.key.fromMe,
