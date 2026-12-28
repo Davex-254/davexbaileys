@@ -29,7 +29,7 @@ const extractAllExpressions = (node) => {
       }
     }
   }
-
+  
   if (node.expression?.expressions?.length) {
     for (const exp of node.expression?.expressions) {
       expressions.push(...extractAllExpressions(exp));
@@ -82,11 +82,11 @@ async function findAppModules() {
   );
 
   const qrModules = acorn.parse(patchedQrData).body;
-
+  
   const result = qrModules.filter((m) => {
     const expressions = extractAllExpressions(m);
     return expressions?.find(
-      (e) => {
+      (e) => { 
         return e?.left?.property?.name === 'internalSpec'
       }
     );
@@ -146,8 +146,8 @@ async function findAppModules() {
       AssignmentExpression(node) {
         const left = node.left;
         if(
-            left.property?.name &&
-            left.property?.name !== 'internalSpec' &&
+            left.property?.name && 
+            left.property?.name !== 'internalSpec' && 
             left.property?.name !== 'internalDefaults' &&
             left.property?.name !== 'name'
         ) {
@@ -186,8 +186,8 @@ async function findAppModules() {
         const fatherNode = anc[anc.length - 3];
         const fatherFather = anc[anc.length - 4];
         if(
-          fatherNode?.type === 'AssignmentExpression' &&
-          fatherNode?.left?.property?.name == 'internalSpec'
+          fatherNode?.type === 'AssignmentExpression' && 
+          fatherNode?.left?.property?.name == 'internalSpec' 
           && fatherNode?.right?.properties.length
         ) {
           const values = fatherNode?.right?.properties.map((p) => ({
@@ -300,7 +300,7 @@ async function findAppModules() {
             });
 
             // determine cross reference name from alias if this member has type "message" or "enum"
-
+            
             if (type === 'message' || type === 'enum') {
               const currLoc = ` from member '${name}' of message ${targetIdent.name}'`;
               if (elements[2].type === 'Identifier') {
@@ -373,7 +373,7 @@ async function findAppModules() {
   for (const mod of modules) {
     const modInfo = modulesInfo[mod.expression.arguments[0].value];
     const identifiers = Object.values(modInfo?.identifiers);
-
+  
     // enum stringifying function
     const stringifyEnum = (ident, overrideName = null) =>
       [].concat(

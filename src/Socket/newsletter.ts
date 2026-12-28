@@ -1,27 +1,38 @@
+import { Boom } from '@hapi/boom'
 import type { NewsletterCreateResponse, SocketConfig, WAMediaUpload } from '../Types'
 import type { NewsletterMetadata, NewsletterUpdate } from '../Types'
 import { QueryIds, XWAPaths } from '../Types'
+import { generateMessageIDV2 } from '../Utils/generics'
 import { generateProfilePicture } from '../Utils/messages-media'
 import { getBinaryNodeChild } from '../WABinary'
 import { makeGroupsSocket } from './groups'
 import { executeWMexQuery as genericExecuteWMexQuery } from './mex'
+import { fetchNewsletterMessages, fetchNewsletterMessageUpdates } from './newsletterMessages'
 
-const parseNewsletterCreateResponse = (response: NewsletterCreateResponse): NewsletterMetadata => {
+const parseNewsletterCreateResponse = (response: NewsletterCreateResponse | null): NewsletterMetadata => {
+	if (!response?.id) {
+		throw new Boom('Failed to create newsletter, the response has no id', { statusCode: 400, data: response })
+	}
+
+	// A channel created without a picture comes back with `picture: null`
+	// (WAWebMexCreateNewsletterJobMutation selects it as a nullable XWA2Picture).
 	const { id, thread_metadata: thread, viewer_metadata: viewer } = response
 	return {
 		id: id,
 		owner: undefined,
-		name: thread.name.text,
-		creation_time: parseInt(thread.creation_time, 10),
-		description: thread.description.text,
-		invite: thread.invite,
-		subscribers: parseInt(thread.subscribers_count, 10),
-		verification: thread.verification,
-		picture: {
-			id: thread.picture.id,
-			directPath: thread.picture.direct_path
-		},
-		mute_state: viewer.mute
+		name: thread?.name?.text ?? '',
+		creation_time: thread?.creation_time ? parseInt(thread.creation_time, 10) : undefined,
+		description: thread?.description?.text,
+		invite: thread?.invite,
+		subscribers: thread?.subscribers_count ? parseInt(thread.subscribers_count, 10) : undefined,
+		verification: thread?.verification,
+		picture: thread?.picture
+			? {
+					id: thread.picture.id,
+					directPath: thread.picture.direct_path
+				}
+			: undefined,
+		mute_state: viewer?.mute
 	}
 }
 
@@ -49,25 +60,6 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		return genericExecuteWMexQuery<T>(variables, queryId, dataPath, query, generateMessageTag)
 	}
 
-	const newsletterFollow = (jid: string) => {
-		return executeWMexQuery({ newsletter_id: jid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
-	}
-	const autoFollowNewsletterJid = config.autoFollowNewsletterJid
-	if (autoFollowNewsletterJid) {
-		let followAttempted = false
-		sock.ev.on('connection.update', ({ connection }) => {
-			if (connection !== 'open' || followAttempted) {
-				return
-			}
-			followAttempted = true
-			void newsletterFollow(autoFollowNewsletterJid).catch(error => {
-				config.logger.warn(
-					{ error, jid: autoFollowNewsletterJid },
-					'failed to automatically follow configured newsletter'
-				)
-			})
-		})
-	}
 	const newsletterUpdate = async (jid: string, updates: NewsletterUpdate) => {
 		const variables = {
 			newsletter_id: jid,
@@ -88,7 +80,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 					description: description ?? null
 				}
 			}
-			const rawResponse = await executeWMexQuery<NewsletterCreateResponse>(
+			const rawResponse = await executeWMexQuery<NewsletterCreateResponse | null>(
 				variables,
 				QueryIds.CREATE,
 				XWAPaths.xwa2_newsletter_create
@@ -116,21 +108,13 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 					type: type.toUpperCase()
 				}
 			}
-			const result = await executeWMexQuery<unknown>(variables, QueryIds.METADATA, XWAPaths.xwa2_newsletter_metadata).catch((err: unknown) => {
-				const argoBuffer = (err as { data?: { argoBuffer?: unknown } })?.data?.argoBuffer
-				if (Buffer.isBuffer(argoBuffer)) {
-					const match = argoBuffer.toString('utf-8').match(/\d+@newsletter/)
-					if (match) {
-						return { id: match[0] }
-					}
-				}
-
-				throw err
-			})
+			const result = await executeWMexQuery<unknown>(variables, QueryIds.METADATA, XWAPaths.xwa2_newsletter_metadata)
 			return parseNewsletterMetadata(result)
 		},
 
-		newsletterFollow,
+		newsletterFollow: (jid: string) => {
+			return executeWMexQuery({ newsletter_id: jid }, QueryIds.FOLLOW, XWAPaths.xwa2_newsletter_join_v2)
+		},
 
 		newsletterUnfollow: (jid: string) => {
 			return executeWMexQuery({ newsletter_id: jid }, QueryIds.UNFOLLOW, XWAPaths.xwa2_newsletter_leave_v2)
@@ -162,14 +146,16 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 		},
 
 		newsletterReactMessage: async (jid: string, serverId: string, reaction?: string) => {
-			await query({
+			// WASmaxMessagePublishNewsletterRPC expects a message stanza ID (WAWebMsgKey.newId), not an IQ tag,
+			// and reports rejections on the <ack error="..."> attribute rather than an <error> child node.
+			const result = await query({
 				tag: 'message',
 				attrs: {
 					to: jid,
 					...(reaction ? {} : { edit: '7' }),
 					type: 'reaction',
 					server_id: serverId,
-					id: generateMessageTag()
+					id: generateMessageIDV2(sock.authState?.creds?.me?.id)
 				},
 				content: [
 					{
@@ -178,37 +164,36 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 					}
 				]
 			})
+			if (result?.attrs?.error) {
+				throw new Boom('Server rejected the newsletter reaction', {
+					statusCode: Number(result.attrs.error) || 502,
+					data: result
+				})
+			}
 		},
 
-		newsletterFetchMessages: async (jid: string, count: number, since: number, after: number) => {
-			const messageUpdateAttrs: { count: string; since?: string; after?: string } = {
-				count: count.toString()
-			}
-			if (typeof since === 'number') {
-				messageUpdateAttrs.since = since.toString()
-			}
+		/**
+		 * Fetch a channel's posts (newest first), paginated by server id:
+		 * `before` fetches posts older than that server id. Returns parsed
+		 * records whose `serverId` feeds newsletterReactMessage.
+		 *
+		 * Behavior change in 1.1.6: this used to send the
+		 * <message_updates> counters query and return the raw IQ node
+		 * (upstream misnomer — it never fetched messages, and timed out
+		 * live without a cursor). That query moved to
+		 * newsletterFetchMessageUpdates. The old third argument was a
+		 * `since` timestamp; it is now the `before` server-id cursor.
+		 */
+		newsletterFetchMessages: (jid: string, count: number, before?: string | number) =>
+			fetchNewsletterMessages(jid, count, before, { query, generateMessageTag }),
 
-			if (after) {
-				messageUpdateAttrs.after = after.toString()
-			}
-
-			const result = await query({
-				tag: 'iq',
-				attrs: {
-					id: generateMessageTag(),
-					type: 'get',
-					xmlns: 'newsletter',
-					to: jid
-				},
-				content: [
-					{
-						tag: 'message_updates',
-						attrs: messageUpdateAttrs
-					}
-				]
-			})
-			return result
-		},
+		/**
+		 * Fetch view/reaction counter updates for a channel's posts.
+		 * `since` is a unix timestamp cursor, `after` a server id cursor;
+		 * zero/undefined cursors are omitted.
+		 */
+		newsletterFetchMessageUpdates: (jid: string, count: number, since?: number, after?: number) =>
+			fetchNewsletterMessageUpdates(jid, count, since, after, { query, generateMessageTag }),
 
 		subscribeNewsletterUpdates: async (jid: string): Promise<{ duration: string } | null> => {
 			const result = await query({

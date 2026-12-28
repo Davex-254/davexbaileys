@@ -1,4 +1,4 @@
-import { proto } from '../../WAProto/index.js'
+import { proto } from 'protococktail'
 import {
 	type GroupMetadata,
 	type GroupParticipant,
@@ -18,11 +18,13 @@ import {
 	jidNormalizedUser
 } from '../WABinary'
 import { makeBusinessSocket } from './business'
+import { extractGroupMetadata } from './groups'
 
 export const makeCommunitiesSocket = (config: SocketConfig) => {
 	const sock = makeBusinessSocket(config)
 	const { authState, ev, query, upsertMessage, requestAppStateSyncKey } = sock
 
+	// davexbaileys: auto-request the app-state sync key from the phone on connect
 	const autoResolveSyncKey = makeSyncKeyAutoResolver({ authState, requestKey: requestAppStateSyncKey })
 
 	ev.on('connection.update', ({ connection }) => {
@@ -30,7 +32,11 @@ export const makeCommunitiesSocket = (config: SocketConfig) => {
 			return
 		}
 
-		autoResolveSyncKey()
+		autoResolveSyncKey().then(status => {
+			if (status === 'requested') {
+				logger.info('requested the missing sync value from the phone')
+			}
+		})
 	})
 
 	const communityQuery = async (jid: string, type: 'get' | 'set', content: BinaryNode[]) =>
@@ -78,6 +84,17 @@ export const makeCommunitiesSocket = (config: SocketConfig) => {
 					attrs: {},
 					content: [communityNode]
 				})
+				data[meta.id] = meta
+			}
+		} else {
+			// the server lists communities as <group> nodes carrying <parent/> inside <groups>
+			const groupsChild = getBinaryNodeChild(result, 'groups')
+			for (const groupNode of getBinaryNodeChildren(groupsChild, 'group')) {
+				if (!getBinaryNodeChild(groupNode, 'parent')) {
+					continue
+				}
+
+				const meta = extractCommunityMetadata({ tag: 'result', attrs: {}, content: [groupNode] })
 				data[meta.id] = meta
 			}
 		}
@@ -225,13 +242,17 @@ export const makeCommunitiesSocket = (config: SocketConfig) => {
 			let communityJid = jid
 			let isCommunity = false
 
+			// Try to determine if it is a subgroup or a community
 			const metadata = await sock.groupMetadata(jid)
 			if (metadata.linkedParent) {
+				// It is a subgroup, get the community jid
 				communityJid = metadata.linkedParent
 			} else {
+				// It is a community
 				isCommunity = true
 			}
 
+			// Fetch all subgroups of the community
 			const result = await communityQuery(communityJid, 'get', [{ tag: 'sub_groups', attrs: {} }])
 
 			const linkedGroupsData = []
@@ -338,6 +359,12 @@ export const makeCommunitiesSocket = (config: SocketConfig) => {
 			return result?.attrs.jid
 		},
 
+		/**
+		 * revoke a v4 invite for someone
+		 * @param communityJid community jid
+		 * @param invitedJid jid of person you invited
+		 * @returns true if successful
+		 */
 		communityRevokeInviteV4: async (communityJid: string, invitedJid: string) => {
 			const result = await communityQuery(communityJid, 'set', [
 				{ tag: 'revoke', attrs: {}, content: [{ tag: 'participant', attrs: { jid: invitedJid } }] }
@@ -345,6 +372,11 @@ export const makeCommunitiesSocket = (config: SocketConfig) => {
 			return !!result
 		},
 
+		/**
+		 * accept a CommunityInviteMessage
+		 * @param key the key of the invite message, or optionally only provide the jid of the person who sent the invite
+		 * @param inviteMessage the message to accept
+		 */
 		communityAcceptInviteV4: ev.createBufferedFunction(
 			async (key: string | WAMessageKey, inviteMessage: proto.Message.IGroupInviteMessage) => {
 				key = typeof key === 'string' ? { remoteJid: key } : key
@@ -359,7 +391,10 @@ export const makeCommunitiesSocket = (config: SocketConfig) => {
 					}
 				])
 
+				// if we have the full message key
+				// update the invite message to be expired
 				if (key.id) {
+					// create new invite message that is expired
 					inviteMessage = proto.Message.GroupInviteMessage.fromObject(inviteMessage)
 					inviteMessage.inviteExpiration = 0
 					inviteMessage.inviteCode = ''
@@ -375,6 +410,7 @@ export const makeCommunitiesSocket = (config: SocketConfig) => {
 					])
 				}
 
+				// generate the community add message
 				await upsertMessage(
 					{
 						key: {
@@ -423,7 +459,13 @@ export const makeCommunitiesSocket = (config: SocketConfig) => {
 }
 
 export const extractCommunityMetadata = (result: BinaryNode) => {
-	const community = getBinaryNodeChild(result, 'community')!
+	const community = getBinaryNodeChild(result, 'community')
+	if (!community) {
+		// w:g2 answers community queries with a <group> node (with <parent/> for the community itself),
+		// the same shape as group metadata; that parser also surfaces <error> responses
+		return extractGroupMetadata(result)
+	}
+
 	const descChild = getBinaryNodeChild(community, 'description')
 	let desc: string | undefined
 	let descId: string | undefined
@@ -456,6 +498,7 @@ export const extractCommunityMetadata = (result: BinaryNode) => {
 		memberAddMode,
 		participants: getBinaryNodeChildren(community, 'participant').map(({ attrs }) => {
 			return {
+				// TODO: IMPLEMENT THE PN/LID FIELDS HERE!!
 				id: attrs.jid!,
 				admin: (attrs.type || null) as GroupParticipant['admin']
 			}

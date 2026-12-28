@@ -1,24 +1,17 @@
-import { randomUUID } from 'crypto'
-import type { SocketConfig } from '../Types'
-import { USyncQuery, USyncUser } from '../WAUSync'
+import type { BinaryNode } from '../WABinary'
 import { executeWMexQuery } from './mex'
-import { makeNewsletterSocket } from './newsletter'
 
+// davexbaileys extras on top of upstream's username suite (chats layer).
+// Core get/set/check/resolve now come from upstream; only the multi-check
+// and recommendations MEX calls below have no upstream equivalent.
+// WhatsApp rotates these GraphQL query_ids server-side, so they can go stale.
+// Patch them at runtime with setUsernameQueryIds instead of waiting for a release.
 export const USERNAME_QUERY_IDS = {
-	CHECK: '26124072630599518',
 	CHECK_MULTI: '27134626522840286',
-	SET: '27108705368767936',
-	GET: '32618050064506055',
-	GET_RECOMMENDATIONS: '26077456248616957',
-	PIN_SET: '25529696019976770'
+	GET_RECOMMENDATIONS: '26077456248616957'
 }
 
 export type UsernameQueryIds = typeof USERNAME_QUERY_IDS
-
-export const setUsernameQueryIds = (ids: Partial<UsernameQueryIds>) => {
-	Object.assign(USERNAME_QUERY_IDS, ids)
-	return USERNAME_QUERY_IDS
-}
 
 export const USERNAME_CHECK_RESULT = {
 	SUCCESS: 'SUCCESS',
@@ -32,8 +25,9 @@ export const USERNAME_SOURCE = {
 	SUGGESTION: 'SUGGESTION'
 } as const
 
-export type UsernameSource = (typeof USERNAME_SOURCE)[keyof typeof USERNAME_SOURCE]
+export type UsernameSource = 'FB' | 'IG' | 'USER_INPUT' | 'SUGGESTION'
 
+/** legacy davexbaileys shape returned by the checkUsername alias */
 export type UsernameCheckResult = {
 	available: boolean
 	username: string
@@ -49,123 +43,42 @@ export type SetUsernameOptions = {
 	pin?: string
 }
 
-export const makeUsernameSocket = (config: SocketConfig) => {
-	const sock = makeNewsletterSocket(config)
-	const { query, generateMessageTag, executeUSyncQuery } = sock
+export type UsernameUser = {
+	jid: string
+	contact: boolean
+}
 
-	const mexQuery = <T>(variables: Record<string, unknown>, queryId: string, dataPath: string): Promise<T> =>
-		executeWMexQuery<T>(variables, queryId, dataPath, query, generateMessageTag)
+export type UsernameDeps = {
+	query: (node: BinaryNode) => Promise<BinaryNode>
+	generateMessageTag: () => string
+}
 
-	const checkUsername = async (
-		username: string,
-		includeSuggestions = true,
-		sessionId?: string
-	): Promise<UsernameCheckResult> => {
-		const session_id = sessionId || randomUUID()
-		const data = await mexQuery<{
-			result?: string
-			suggestions?: string[]
-			rejection_reasons?: string[]
-			suggestions_eligible?: boolean
-		}>(
-			{
-				username,
-				include_suggestions: includeSuggestions,
-				session_id,
-				source: USERNAME_SOURCE.USER_INPUT
-			},
-			USERNAME_QUERY_IDS.CHECK,
-			'xwa2_username_check'
-		)
+const mexQuery = <T>(
+	variables: Record<string, unknown>,
+	queryId: string,
+	dataPath: string,
+	deps: UsernameDeps
+): Promise<T> => executeWMexQuery<T>(variables, queryId, dataPath, deps.query, deps.generateMessageTag)
 
-		if (data?.result === USERNAME_CHECK_RESULT.SUCCESS) {
-			return { available: true, username, session_id }
-		}
+/** Replace one or more username query IDs at runtime (they rotate server-side). */
+export const setUsernameQueryIds = (ids: Partial<UsernameQueryIds>) => {
+	Object.assign(USERNAME_QUERY_IDS, ids)
+	return USERNAME_QUERY_IDS
+}
 
-		return {
-			available: false,
-			username,
-			session_id,
-			suggestions: data?.suggestions ?? [],
-			rejectionReasons: data?.rejection_reasons ?? [],
-			suggestionsEligible: data?.suggestions_eligible ?? true
-		}
+/** Check several usernames at once. Returns the raw MEX payload. */
+export const checkUsernameMulti = async (usernames: string[], deps: UsernameDeps): Promise<unknown> =>
+	mexQuery({ usernames }, USERNAME_QUERY_IDS.CHECK_MULTI, 'xwa2_username_check_multi', deps)
+
+/** Username suggestions for this account. */
+export const getUsernameRecommendations = async (
+	deps: UsernameDeps,
+	source: UsernameSource | null = null
+): Promise<unknown> => {
+	const variables: Record<string, unknown> = {}
+	if (source) {
+		variables.source = source
 	}
 
-	const setUsername = async (username: string, options: SetUsernameOptions = {}) => {
-		const { source = USERNAME_SOURCE.USER_INPUT, sessionId, pin } = options
-		const session_id = sessionId || randomUUID()
-		const variables: Record<string, unknown> = {
-			username,
-			reserved: true,
-			source,
-			session_id,
-			...(pin ? { pin } : {})
-		}
-		return mexQuery(variables, USERNAME_QUERY_IDS.SET, 'xwa2_username_set')
-	}
-
-	const deleteUsername = async () => {
-		return mexQuery({ username: null }, USERNAME_QUERY_IDS.SET, 'xwa2_username_delete')
-	}
-
-	const getMyUsername = async (): Promise<string | null> => {
-		const data = await mexQuery<{ username?: string }>({}, USERNAME_QUERY_IDS.GET, 'xwa2_username_get')
-		return data?.username ?? null
-	}
-
-	const setUsernamePin = async (pin: string | null) => {
-		const variables = pin != null ? { pin } : {}
-		return mexQuery(variables, USERNAME_QUERY_IDS.PIN_SET, 'xwa2_username_pin_set')
-	}
-
-	const findUserByUsername = async (username: string, pin?: string) => {
-		const usyncQuery = new USyncQuery().withContactProtocol()
-		const user = new USyncUser().withUsername(username)
-		if (pin) user.withUsernameKey(pin)
-		usyncQuery.withUser(user)
-		const result = await executeUSyncQuery(usyncQuery)
-		if (!result?.list?.length) return null
-		const entry = result.list[0]!
-		return {
-			jid: entry.id,
-			contact: (entry.contact as boolean) ?? false
-		}
-	}
-
-	const fetchContactUsernames = async (...jids: string[]) => {
-		const usyncQuery = new USyncQuery().withUsernameProtocol()
-		for (const jid of jids) {
-			usyncQuery.withUser(new USyncUser().withId(jid))
-		}
-		const result = await executeUSyncQuery(usyncQuery)
-		return result?.list ?? []
-	}
-
-	const checkUsernameMulti = async (usernames: string[]) => {
-		return mexQuery({ usernames }, USERNAME_QUERY_IDS.CHECK_MULTI, 'xwa2_username_check_multi')
-	}
-
-	const getUsernameRecommendations = async (source: UsernameSource | null = null) => {
-		const variables: Record<string, unknown> = {}
-		if (source) variables.source = source
-		return mexQuery(variables, USERNAME_QUERY_IDS.GET_RECOMMENDATIONS, 'xwa2_username_get_recommendations')
-	}
-
-	return {
-		...sock,
-		checkUsername,
-		checkUsernameMulti,
-		setUsername,
-		deleteUsername,
-		getMyUsername,
-		getUsernameRecommendations,
-		setUsernamePin,
-		findUserByUsername,
-		fetchContactUsernames,
-		setUsernameQueryIds,
-		USERNAME_QUERY_IDS,
-		USERNAME_CHECK_RESULT,
-		USERNAME_SOURCE
-	}
+	return mexQuery(variables, USERNAME_QUERY_IDS.GET_RECOMMENDATIONS, 'xwa2_username_get_recommendations', deps)
 }
