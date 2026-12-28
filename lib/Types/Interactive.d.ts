@@ -1,4 +1,4 @@
-import type { proto } from 'protococktail';
+import type { proto } from '../../WAProto/index.js';
 import type { WALocationMessage, WAMediaUpload } from './Message.js';
 /**
  * Header of an interactive message or carousel card.
@@ -260,4 +260,12 @@ export type InteractiveResponse = InteractiveResponseBase & ({
     id?: string;
     text: string;
 });
+/**
+ * Alias for the native-flow {@link InteractiveMessageOptions} above. The
+ * `InteractiveMessageOptions` name in `Types/Message` is the older
+ * `{ interactiveMessage: {...} }` send-content shape, so the native-flow
+ * options are re-exported under this name from `Types/index`.
+ */
+export type NativeFlowMessageOptions = InteractiveMessageOptions;
 export {};
+//# sourceMappingURL=Interactive.d.ts.map

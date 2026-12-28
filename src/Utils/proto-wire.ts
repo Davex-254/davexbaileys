@@ -1,7 +1,7 @@
 import { Boom } from '@hapi/boom'
 
 /**
- * Minimal protobuf wire helpers for messages and fields protococktail does not ship yet
+ * Minimal protobuf wire helpers for messages and fields the proto schema does not ship yet
  * (protobufjs drops unknown fields when decoding). Length-delimited and varint fields only;
  * fixed-width fields are skipped.
  */

@@ -1,8 +1,16 @@
 import { Boom } from '@hapi/boom'
-import { buildNewsletterPollVotes } from '../Utils/process-message.js'
+import { sha256 } from '../Utils/crypto.js'
 import { type BinaryNode } from '../WABinary/index.js'
 
-/** Deps for the channel poll vote call — same shape as `ChannelStatusQueryDeps`. */
+/** Build the `<vote>` nodes: raw SHA-256 of each option name. */
+export const buildNewsletterPollVotes = (optionNames: string[]): BinaryNode[] =>
+	optionNames.map(name => ({
+		tag: 'vote',
+		attrs: {},
+		content: sha256(Buffer.from(name))
+	}))
+
+/** Deps for the channel poll vote call. */
 export type NewsletterPollVoteDeps = {
 	query: (node: BinaryNode, timeoutMs?: number) => Promise<BinaryNode>
 	generateMessageTag: () => string

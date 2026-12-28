@@ -1,4 +1,4 @@
-import { proto } from 'protococktail';
+import { proto } from '../../WAProto/index.js';
 export declare const messageAssociationTypes: {
     /** A child with an unspecified relationship. WhatsApp Web receives this type only. */
     UNKNOWN: proto.MessageAssociation.AssociationType;
@@ -58,3 +58,4 @@ export declare const messageAssociationTypes: {
  * Baileys writes pass-through types as given and the receiving client decides how to handle them.
  */
 export type WAMessageAssociationType = keyof typeof messageAssociationTypes | 'HD';
+//# sourceMappingURL=MessageAssociation.d.ts.map

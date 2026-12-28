@@ -1,6 +1,6 @@
 import { Boom } from '@hapi/boom'
 import { unlink } from 'node:fs/promises'
-import { proto } from 'protococktail'
+import { proto } from '../../WAProto/index.js'
 import type { MediaType } from '../Defaults'
 import type { WAMediaUpload } from '../Types'
 import { generateMessageIDV2 } from './generics'
@@ -32,7 +32,7 @@ import { encryptedStream } from './messages-media'
  * follow the plogme fork's chat-theme implementation
  * (`setGroupWallpaper` / `setGroupColorScheme` and the `chatTheme`
  * branch of `generateWAMessageContent`); the DM helpers mirror its
- * direct-chat variants. davexbaileys's own proto previously had none of
+ * direct-chat variants. the proto previously had none of
  * these definitions — they were added to WAProto.proto and regenerated
  * with `npm run gen:protobuf`.
  */

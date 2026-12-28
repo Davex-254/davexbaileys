@@ -1,4 +1,4 @@
-import type { proto } from 'protococktail'
+import type { proto } from '../../WAProto/index.js'
 import type { WALocationMessage, WAMediaUpload } from './Message'
 
 /**
@@ -248,3 +248,11 @@ export type InteractiveResponse = InteractiveResponseBase &
 				text: string
 		  }
 	)
+
+/**
+ * Alias for the native-flow {@link InteractiveMessageOptions} above. The
+ * `InteractiveMessageOptions` name in `Types/Message` is the older
+ * `{ interactiveMessage: {...} }` send-content shape, so the native-flow
+ * options are re-exported under this name from `Types/index`.
+ */
+export type NativeFlowMessageOptions = InteractiveMessageOptions

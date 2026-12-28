@@ -1,4 +1,5 @@
-import type { GroupMetadata, UsernameUpdate, WAMessageKey } from '../Types'
+import type { GroupMetadata, WAMessageKey } from '../Types'
+import type { UsernameUpdate } from '../Types/Username'
 import { isLidUser } from '../WABinary'
 
 // Rules from WAWebUsernameValidationUtils.validateUsernameLocally. The length bounds are the

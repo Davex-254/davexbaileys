@@ -1,5 +1,6 @@
-import { proto } from 'protococktail';
-import type { InteractiveMessageOptions, InteractiveResponse, ListOptions, ListSection, NativeFlowButton, NativeFlowResponseOptions, ReplyButton, ReplyButtonsOptions, TemplateButton, TemplateOptions, WAMediaUpload, WAMessage, WAMessageContent } from '../Types/index.js';
+import { proto } from '../../WAProto/index.js';
+import type { WAMediaUpload, WAMessage, WAMessageContent } from '../Types/index.js';
+import type { InteractiveMessageOptions, InteractiveResponse, ListOptions, ListSection, NativeFlowButton, NativeFlowResponseOptions, ReplyButton, ReplyButtonsOptions, TemplateButton, TemplateOptions } from '../Types/Interactive.js';
 import { type BinaryNode } from '../WABinary/index.js';
 import type { ILogger } from './logger.js';
 /** Uploads one media item and returns the message content holding it */
@@ -73,3 +74,4 @@ export declare const getBizNodeForMessage: (message: WAMessageContent | null | u
  * Returns `undefined` when the message is not such a reply.
  */
 export declare const getInteractiveResponse: (message: WAMessage | proto.IWebMessageInfo | WAMessageContent | null | undefined) => InteractiveResponse | undefined;
+//# sourceMappingURL=interactive-messages.d.ts.map

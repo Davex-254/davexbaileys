@@ -24,18 +24,20 @@ export declare const parseNewsletterMessageRecords: (container: BinaryNode) => N
  * server_id/id/type/t, view + reaction counters and the plaintext
  * proto.Message.
  *
- * Before 1.1.6 this name sent the <message_updates> counters query
- * instead (upstream Baileys misnomer) and returned the raw node; that
- * query is now newsletterFetchMessageUpdates.
+ * Note: the existing newsletterFetchMessages socket method keeps its
+ * original <message_updates> counters behaviour and raw-node return;
+ * this fetch is exposed additively as newsletterFetchChannelMessages,
+ * and the counters query as newsletterFetchMessageUpdates.
  */
 export declare const fetchNewsletterMessages: (jid: string, count: number, before: string | number | undefined, deps: NewsletterMessagesQueryDeps) => Promise<NewsletterFetchResult>;
 /**
  * Fetch view/reaction counter updates for a channel's posts.
  *
- * This is the query newsletterFetchMessages sent before 1.1.6:
+ * This is the counters query the existing newsletterFetchMessages sends,
  * an IQ get to the channel with a `<message_updates count since?
  * after?>` child. `since` is a unix timestamp cursor and `after` a
  * server id cursor; zero/undefined cursors are omitted (sending
  * since="0" made the server leave the query unanswered live).
  */
 export declare const fetchNewsletterMessageUpdates: (jid: string, count: number, since: number | undefined, after: number | undefined, deps: NewsletterMessagesQueryDeps) => Promise<NewsletterFetchResult>;
+//# sourceMappingURL=newsletterMessages.d.ts.map

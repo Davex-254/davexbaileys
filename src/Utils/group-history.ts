@@ -1,20 +1,62 @@
 import { Boom } from '@hapi/boom'
 import { createHash, createHmac, randomBytes } from 'crypto'
-import { proto } from 'protococktail'
+import { proto } from '../../WAProto/index.js'
 import { deflateSync, inflateSync } from 'zlib'
-import type { PollAddOptionMessage, WAMessage, WAMessageKey } from '../Types'
+import type { WAMessage, WAMessageKey } from '../Types'
+
+export type PollAddOptionMessage = {
+	pollCreationMessageKey?: proto.IMessageKey
+	addOption?: { optionName?: string; optionHash?: string; optionDatetime?: number }
+	metadata?: { pollNameHash?: Uint8Array; lastEditStanzaId?: string }
+}
 import { messageAssociationTypes } from '../Types/MessageAssociation'
 import type { BinaryNode } from '../WABinary'
 import { areJidsSameUser, isJidGroup, jidNormalizedUser } from '../WABinary'
 import { toNumber } from './generics'
-import { isGroupStatusMessage } from './group-status'
 import { SECRET_ENC_TYPE } from './message-addon'
 import { messageSecretCrypto } from './message-secret-crypto'
 import { getEphemeralExpiration } from './message-secret-store'
 import { normalizeMessageContent } from './messages'
-import { downloadContentFromMessage, type MediaDownloadOptions } from './messages-media'
+import { downloadEncryptedContent, getUrlFromDirectPath, type MediaDownloadOptions } from './messages-media'
 import { bytesField, readFields, stringField, varintField } from './proto-wire'
-import { getReportingTokenContent, getReportingTokenKey } from './reporting-utils'
+import { hkdf } from './crypto'
+import { extractReportingTokenContentForMessage } from './reporting-utils'
+
+/** True for a group status post, or for an addon that arrived flagged as a group status */
+const isGroupStatusMessage = (msg: { isGroupStatus?: boolean; message?: proto.IMessage | null }) =>
+	msg.isGroupStatus === true || !!msg.message?.groupStatusMessageV2?.message || !!msg.message?.groupStatusMessage?.message
+
+/** reporting token content of an encoded `Message`, or null when it has none (version 2 fields) */
+const getReportingTokenContent = (messageBytes: Uint8Array) => {
+	const content = extractReportingTokenContentForMessage(Buffer.from(messageBytes))
+	return content?.length ? content : null
+}
+
+/** HKDF(messageSecret, stanzaId + senderJid + remoteJid + "Report Token"), WAWebReportingTokenUtils.genReportingTokenKeyFromMessageSecret */
+const getReportingTokenKey = (messageSecret: Uint8Array, stanzaId: string, senderJid: string, remoteJid: string) =>
+	hkdf(messageSecret, 32, { info: stanzaId + senderJid + remoteJid + 'Report Token' })
+
+/**
+ * Download a bundle's encrypted media. The official `MediaType` has no
+ * `'group-history'` entry (HKDF info `WhatsApp Group History Keys`), so the
+ * keys are derived here instead of via `downloadContentFromMessage`.
+ */
+const downloadGroupHistoryMedia = async (bundle: proto.Message.IMessageHistoryBundle, opts: MediaDownloadOptions) => {
+	if (!bundle.directPath) {
+		throw new Boom('group history bundle has no directPath', { statusCode: 400 })
+	}
+
+	if (!bundle.mediaKey) {
+		throw new Boom('group history bundle has no mediaKey', { statusCode: 400 })
+	}
+
+	const expandedMediaKey = hkdf(bundle.mediaKey, 112, { info: 'WhatsApp Group History Keys' })
+	return downloadEncryptedContent(
+		getUrlFromDirectPath(bundle.directPath, opts.host),
+		{ iv: expandedMediaKey.slice(0, 16), cipherKey: expandedMediaKey.slice(16, 48), macKey: expandedMediaKey.slice(48, 80) },
+		opts
+	)
+}
 
 /** mimetype of the encrypted bundle (WAWebMessageHistoryValidation) */
 export const GROUP_HISTORY_MIMETYPE = 'application/protobuf'
@@ -47,7 +89,7 @@ export const GROUP_HISTORY_MAX_RECORDS = 5_000
 export const GROUP_HISTORY_MAX_INFLATED_BYTES = 64 * 1024 * 1024
 
 /** one `UnCountedAssociatedMessageList` of a bundle (WAWebProtobufsGroupHistory.pb) */
-/** a bundled message; `pollAddOption` holds Message field 121, which protococktail drops */
+/** a bundled message; `pollAddOption` holds Message field 121, coded by hand below */
 export type GroupHistoryMessage = proto.IWebMessageInfo & { pollAddOption?: PollAddOptionMessage }
 
 export type GroupHistoryAssociatedMessageList = {
@@ -58,7 +100,7 @@ export type GroupHistoryAssociatedMessageList = {
 
 /**
  * The plaintext of a group history bundle, `GroupHistory` in WAWebProtobufsGroupHistory.pb.
- * protococktail does not ship this message yet, so it is coded by hand here.
+ * The proto schema does not ship this message, so it is coded by hand here.
  */
 export type GroupHistory = {
 	/** messages in the time window, newest first */
@@ -70,7 +112,7 @@ export type GroupHistory = {
 	themeMessage?: proto.IWebMessageInfo
 }
 
-/** MessageAssociation.AssociationType.POLL_ADD_OPTION, newer than protococktail's enum */
+/** MessageAssociation.AssociationType.POLL_ADD_OPTION */
 const POLL_ADD_OPTION_ASSOCIATION = 20
 
 /** Message field number of `pollAddOptionMessage` */
@@ -385,7 +427,10 @@ const isViewOnceContent = (message: proto.IMessage | null | undefined): boolean 
 }
 
 export const isGroupHistoryShareableMessage = (
-	msg: Pick<WAMessage, 'message' | 'messageStubType'> & Partial<Pick<WAMessage, 'isGroupStatus' | 'statusKind'>>
+	msg: Pick<WAMessage, 'message' | 'messageStubType'> & {
+		isGroupStatus?: boolean
+		statusKind?: 'personal' | 'group' | 'channel'
+	}
 ) => {
 	if (msg.messageStubType === proto.WebMessageInfo.StubType.REVOKE) {
 		return true
@@ -545,7 +590,7 @@ export const selectOutOfWindowPinnedMessages = (
  */
 export const buildPollAddOptionLists = (
 	shared: WAMessage[],
-	pollAddOptions: WAMessage[],
+	pollAddOptions: (WAMessage & { pollAddOption?: PollAddOptionMessage })[],
 	now = Math.floor(Date.now() / 1000)
 ): GroupHistoryAssociatedMessageList[] => {
 	const sharedById = new Map<string, WAMessageKey[]>()
@@ -704,7 +749,7 @@ export const downloadGroupHistoryBundle = async (
 	opts: MediaDownloadOptions = {}
 ): Promise<GroupHistory> => {
 	validateMessageHistoryBundle(bundle)
-	const stream = await downloadContentFromMessage(bundle, 'group-history', opts)
+	const stream = await downloadGroupHistoryMedia(bundle, opts)
 	const chunks: Buffer[] = []
 	let size = 0
 	for await (const chunk of stream) {
@@ -1024,7 +1069,7 @@ export const buildGroupHistoryReportingNode = (tokens: GroupHistoryReportingToke
 	}
 }
 
-/** davexbaileys compat alias: wire format is upstream's group-history bundle. */
+/** compat alias: wire format is upstream's group-history bundle. */
 export const GROUP_HISTORY_BUNDLE_MIMETYPE = GROUP_HISTORY_MIMETYPE
 export const encodeGroupHistoryBundle = (messages: WAMessage[]) =>
 	Buffer.from(encodeGroupHistory({ messages: messages.filter(m => m.key) }))

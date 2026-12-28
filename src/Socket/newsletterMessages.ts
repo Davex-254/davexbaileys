@@ -1,4 +1,4 @@
-import { proto } from 'protococktail'
+import { proto } from '../../WAProto/index.js'
 import type { NewsletterFetchResult, NewsletterMessageRecord } from '../Types/Newsletter'
 import { type BinaryNode, getBinaryNodeChild, getBinaryNodeChildren, S_WHATSAPP_NET } from '../WABinary'
 
@@ -66,9 +66,10 @@ export const parseNewsletterMessageRecords = (container: BinaryNode): Newsletter
  * server_id/id/type/t, view + reaction counters and the plaintext
  * proto.Message.
  *
- * Before 1.1.6 this name sent the <message_updates> counters query
- * instead (upstream Baileys misnomer) and returned the raw node; that
- * query is now newsletterFetchMessageUpdates.
+ * Note: the existing newsletterFetchMessages socket method keeps its
+ * original <message_updates> counters behaviour and raw-node return;
+ * this fetch is exposed additively as newsletterFetchChannelMessages,
+ * and the counters query as newsletterFetchMessageUpdates.
  */
 export const fetchNewsletterMessages = async (
 	jid: string,
@@ -103,7 +104,7 @@ export const fetchNewsletterMessages = async (
 /**
  * Fetch view/reaction counter updates for a channel's posts.
  *
- * This is the query newsletterFetchMessages sent before 1.1.6:
+ * This is the counters query the existing newsletterFetchMessages sends,
  * an IQ get to the channel with a `<message_updates count since?
  * after?>` child. `since` is a unix timestamp cursor and `after` a
  * server id cursor; zero/undefined cursors are omitted (sending

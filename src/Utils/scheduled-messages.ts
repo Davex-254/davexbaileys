@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'crypto'
-import { proto } from 'protococktail'
+import { proto } from '../../WAProto/index.js'
 import type { WAMessageKey } from '../Types'
 import { type BinaryNode, getBinaryNodeChild, getBinaryNodeChildren, jidNormalizedUser } from '../WABinary'
 import { aesDecryptGCM, aesEncryptGCM } from './crypto'

@@ -1,12 +1,15 @@
-import { proto } from 'protococktail';
+import { proto } from '../../WAProto/index.js';
 import type { AnyMessageContent } from '../Types/index.js';
 import type { MediaGenerationOptions } from '../Types/Message.js';
 import { type BinaryNode } from '../WABinary/index.js';
-import type { ChannelStatusDeps, ChannelStatusQueryDeps } from './channelStatus.js';
+import type { ChannelStatusDeps } from './channelStatus.js';
 /** Deps for scheduling a channel post (fire-and-forget send). Same shape as the channel-status send deps. */
 export type ChannelScheduleDeps = ChannelStatusDeps;
 /** Deps for the scheduled-post calls that ask the server something (reschedule / cancel / send-now / fetch). */
-export type ChannelScheduleQueryDeps = ChannelStatusQueryDeps;
+export type ChannelScheduleQueryDeps = {
+    query: (node: BinaryNode, timeoutMs?: number) => Promise<BinaryNode>;
+    generateMessageTag: () => string;
+};
 /** Deps for reschedule / send-now: content has to be built (like a send) and the edit stanza waits for the server ack. */
 export type ChannelScheduleEditDeps = ChannelScheduleDeps & ChannelScheduleQueryDeps;
 export type ChannelScheduleOptions = Pick<MediaGenerationOptions, 'backgroundColor' | 'font'> & {
@@ -76,8 +79,8 @@ export declare const CHANNEL_SCHEDULE_FETCH_MAX_COUNT = 100;
  * scheduled post are NOT the message itself, but the message wrapped in
  * `Message{ newsletterScheduledMessage: { message: <inner> } }`
  * (KC6.A00 in the app — it wraps unless the 4096 presence bit is already
- * set). The fork's WAProto has no `newsletterScheduledMessage` field, so
- * the framing is built by hand with protobufjs's Writer; the field numbers
+ * set). The framing is built by hand with protobufjs's Writer rather
+ * than through the generated proto types; the field numbers
  * above are the only thing that has to stay in sync with the app.
  */
 export declare const wrapNewsletterScheduledMessage: (innerMessageBytes: Uint8Array) => Uint8Array;
@@ -117,7 +120,7 @@ export declare const unwrapNewsletterScheduledMessage: (bytes: Uint8Array) => Ui
  *
  * The app's meta also carries KC6.A03/A04 extras (contenttype, polltype,
  * questiontype, ai_content, parent/response server ids) — all conditional
- * on the message kind, and all omitted here, exactly as the fork's normal
+ * on the message kind, and all omitted here, exactly as the normal
  * newsletter send omits the `<meta>` child entirely and still delivers.
  * Accepts the same content shapes as sendMessage: { text } for a text
  * post, { image, caption } etc. for media.
@@ -139,7 +142,7 @@ export declare const scheduleChannelPost: (jid: string, content: AnyMessageConte
  *   </message>
  *
  * `edit="3"` is the app's edit code for editing a scheduled message (the
- * fork uses 1 = edit, 2 = pin, 7 = delete own, 8 = delete as admin).
+ * 1 = edit, 2 = pin, 7 = delete own, 8 = delete as admin elsewhere).
  * The call waits for the server ack (query) and throws on a nack, like the
  * app, which throws "reschedule nacked, error=". The content is the post
  * as scheduled — pass the same content again; media is re-uploaded, where
@@ -167,7 +170,7 @@ export declare const sendChannelPostNow: (jid: string, clientId: string, content
  *
  * Wire shape, from the app (CancelNewsletterScheduledUpdateJob's onRun,
  * inlined into the base Job.A0O): a delete of the scheduled message — an
- * edit="8" stanza (the same code the fork uses for delete-as-admin) with
+ * edit="8" stanza (the same code used for delete-as-admin) with
  * only the scheduled marker on the meta and an empty plaintext child. The
  * `type="text"` is a literal in the app's cancel path, mirrored here even
  * for media posts:
@@ -226,3 +229,4 @@ export declare const decodeChannelScheduledPost: (node: BinaryNode, channelJid: 
  * `<scheduled_messages>`, decoded by decodeChannelScheduledPost.
  */
 export declare const fetchChannelScheduledPosts: (jid: string, options: ChannelScheduleFetchOptions, deps: ChannelScheduleQueryDeps) => Promise<ChannelScheduleFetchResult>;
+//# sourceMappingURL=channelSchedule.d.ts.map

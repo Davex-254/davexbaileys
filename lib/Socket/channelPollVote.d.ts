@@ -1,5 +1,7 @@
 import { type BinaryNode } from '../WABinary/index.js';
-/** Deps for the channel poll vote call — same shape as `ChannelStatusQueryDeps`. */
+/** Build the `<vote>` nodes: raw SHA-256 of each option name. */
+export declare const buildNewsletterPollVotes: (optionNames: string[]) => BinaryNode[];
+/** Deps for the channel poll vote call. */
 export type NewsletterPollVoteDeps = {
     query: (node: BinaryNode, timeoutMs?: number) => Promise<BinaryNode>;
     generateMessageTag: () => string;
@@ -41,3 +43,4 @@ export type NewsletterPollVoteDeps = {
 export declare const newsletterSendPollVote: (jid: string, parentServerId: string | number, options: string | string[], deps: NewsletterPollVoteDeps) => Promise<{
     id: string;
 }>;
+//# sourceMappingURL=channelPollVote.d.ts.map

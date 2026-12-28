@@ -1,4 +1,4 @@
-import { proto } from 'protococktail';
+import { proto } from '../../WAProto/index.js';
 import type { WAMessageKey } from '../Types/index.js';
 import { type BinaryNode } from '../WABinary/index.js';
 /** WAWebScheduledMsgConstants.SCHEDULED_MSG_REVEAL_KEY_RETENTION_DAYS, in seconds */
@@ -82,3 +82,4 @@ export declare const buildScheduledMessageMetaNode: (revealKeyId: string, schedu
     scheduledTimestamp: number;
     revealKey: Uint8Array;
 }) => BinaryNode;
+//# sourceMappingURL=scheduled-messages.d.ts.map

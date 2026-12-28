@@ -1,13 +1,36 @@
 import { Boom } from '@hapi/boom'
 import { randomUUID } from 'crypto'
 import { promises as fs } from 'fs'
-import type { proto } from 'protococktail'
-import type { MessageContentGenerationOptions, StickerPackOptions, WAMediaUpload } from '../Types'
+import type { proto } from '../../WAProto/index.js'
+import type { MessageContentGenerationOptions, StickerPackSticker, WAMediaUpload } from '../Types'
+
+export type StickerPackOptions = {
+	name: string
+	publisher: string
+	/** tray icon of the pack; needs `sharp` or `jimp` unless it is already a PNG */
+	cover: WAMediaUpload
+	/** 1 to 60 stickers */
+	stickers: StickerPackSticker[]
+	description?: string
+	/** letters, digits, `.`, `_` and `-`; a random ID is used when not set */
+	packId?: string
+}
+
+/**
+ * Same check as WA Web's WAWebWebp.isAnimatedWebp: a RIFF/WEBP file whose first
+ * chunk is VP8X, with the animation bit (0x02) set in the VP8X flags byte.
+ */
+export const isAnimatedWebp = (buffer: Buffer) =>
+	buffer.length >= 21 &&
+	buffer.toString('latin1', 0, 4) === 'RIFF' &&
+	buffer.toString('latin1', 8, 12) === 'WEBP' &&
+	buffer.toString('latin1', 12, 16) === 'VP8X' &&
+	(buffer[20]! & 0x02) !== 0
 import { isJidNewsletter } from '../WABinary'
 import { sha256 } from './crypto'
 import { unixTimestampSeconds } from './generics'
 import { getImageProcessingLibrary } from './media-image'
-import { encryptedStream, getStream, isAnimatedWebp } from './messages-media'
+import { encryptedStream, getStream } from './messages-media'
 
 /** WA Web: WAWebStickerPackLimits.MAX_STICKERS_PER_PACK */
 export const MAX_STICKERS_PER_PACK = 60
@@ -211,9 +234,10 @@ const toTrayIcon = async (cover: Buffer, lib: ImageLibrary | undefined) => {
 			.toBuffer()
 	}
 
-	if (lib && 'jimp' in lib && typeof lib.jimp?.Jimp === 'function') {
+	const jimp = lib && 'jimp' in lib ? (lib.jimp as { Jimp?: { read(data: Buffer): Promise<{ contain(opts: { w: number; h: number }): { getBuffer(mime: string): Promise<Buffer> } }> } }) : undefined
+	if (typeof jimp?.Jimp?.read === 'function') {
 		try {
-			const image = await lib.jimp.Jimp.read(cover)
+			const image = await jimp.Jimp.read(cover)
 			return await image.contain({ w: TRAY_ICON_SIZE, h: TRAY_ICON_SIZE }).getBuffer('image/png')
 		} catch (error) {
 			if (!isPng(cover)) {

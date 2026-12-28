@@ -1,7 +1,29 @@
 import { Boom } from '@hapi/boom'
 import { randomBytes } from 'crypto'
-import { proto } from 'protococktail'
-import type { EventResponseOptions, PollVoteOptions, WAMessageKey } from '../Types'
+import { proto } from '../../WAProto/index.js'
+import type { WAMessageKey } from '../Types'
+
+export type PollVoteOptions = {
+	/** Key of the poll creation message */
+	key: WAMessageKey
+	/**
+	 * Names of the chosen options, exactly as in the poll. This replaces your earlier vote; an empty
+	 * array removes it. Image poll options go by the `optionHash` bytes from the poll instead.
+	 */
+	selectedOptions: (string | Uint8Array)[]
+	/** 32 byte poll message secret; looked up from the stored poll when omitted */
+	messageSecret?: Uint8Array
+}
+
+export type EventResponseOptions = {
+	/** Key of the event message */
+	key: WAMessageKey
+	response: 'going' | 'notGoing' | 'maybe'
+	/** People you bring along, for events with `extraGuestsAllowed` */
+	extraGuestCount?: number
+	/** 32 byte event message secret; looked up from the stored event when omitted */
+	messageSecret?: Uint8Array
+}
 import { type BinaryNodeAttributes, jidNormalizedUser } from '../WABinary'
 import { sha256 } from './crypto'
 import { type AddonJidPair, type AddonUseCase, messageSecretCrypto } from './message-secret-crypto'

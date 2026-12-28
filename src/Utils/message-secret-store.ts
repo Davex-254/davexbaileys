@@ -1,8 +1,47 @@
 import { AsyncLocalStorage } from 'async_hooks'
 import { LRUCache } from 'lru-cache'
-import { proto } from 'protococktail'
+import { proto } from '../../WAProto/index.js'
 import type { LIDMappingStore } from '../Signal/lid-mapping'
-import type { ChatMutation, MessageSecretRecord, SignalKeyStore, WAMessage, WAMessageKey } from '../Types'
+import type { ChatMutation, WAMessage, WAMessageKey } from '../Types'
+
+/**
+ * A stored message secret. Records are dropped when the message is deleted
+ * for me, and when its chat is cleared or deleted. Records of disappearing
+ * messages and statuses carry `expiresAtS` and are deleted on the first
+ * lookup after that time. Deleting records of a cleared or deleted chat
+ * needs `listIds` on the key store; without it only records in memory go.
+ */
+export type MessageSecretRecord = {
+	/** the 32-byte secret */
+	secret: Uint8Array
+	/** when the message was sent, in seconds; enables the message edit window check */
+	timestampS?: number
+	/**
+	 * when the message expires, in seconds: send time plus the disappearing
+	 * timer, or plus 24 hours for a status. Unset for messages that do not expire
+	 */
+	expiresAtS?: number
+}
+
+/**
+ * The slice of a key store {@link MessageSecretStore} needs. The official
+ * `SignalDataTypeMap` has no `'message-secret'` record type yet, so stores
+ * passed here must accept that type name at runtime (the multi-file and
+ * sqlite auth states store arbitrary type names).
+ */
+export type MessageSecretKeyStore = {
+	get(
+		type: 'message-secret',
+		ids: string[]
+	): Promise<{ [id: string]: MessageSecretRecord }> | { [id: string]: MessageSecretRecord }
+	set(data: { 'message-secret': { [id: string]: MessageSecretRecord | null } }): Promise<void> | void
+	listIds?(type: 'message-secret'): AsyncIterable<string>
+}
+
+/** A chat mutation as app-state sync delivers it, with its syncd operation when known */
+export type MessageSecretChatMutation = ChatMutation & {
+	operation?: proto.SyncdMutation.SyncdOperation
+}
 import {
 	isHostedLidUser,
 	isHostedPnUser,
@@ -126,7 +165,7 @@ export class MessageSecretStore {
 	private chatDeleteRun: Promise<void> | undefined
 
 	constructor(
-		private readonly keys: SignalKeyStore,
+		private readonly keys: MessageSecretKeyStore,
 		private readonly getMeId: () => string | undefined,
 		private readonly logger?: ILogger,
 		/** resolves LID/PN alternates, so deletes also reach records stored under the other form */
@@ -333,7 +372,7 @@ export class MessageSecretStore {
 	 * Apply an app state mutation that deletes messages on WhatsApp: delete for
 	 * me, clear chat and delete chat. Other mutations are ignored. Never throws
 	 */
-	applySyncAction({ syncAction, index, operation }: ChatMutation) {
+	applySyncAction({ syncAction, index, operation }: MessageSecretChatMutation) {
 		// Retracting a delete or clear mutation must not drop secrets.
 		if (operation === proto.SyncdMutation.SyncdOperation.REMOVE) {
 			return Promise.resolve()

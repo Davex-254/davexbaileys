@@ -1,4 +1,4 @@
-import { proto } from 'protococktail'
+import { proto } from '../../WAProto/index.js'
 
 /** app state index name, `WAWebSyncdConst.Actions.GroupHistoryToggle` */
 export const GROUP_HISTORY_TOGGLE_ACTION = 'group_history_toggle'
@@ -12,7 +12,7 @@ export const GroupHistoryToggleMode = {
 
 export type GroupHistoryToggleAction = proto.SyncActionValue.IGroupHistoryToggleAction
 
-/** protococktail has `SyncActionValue.groupHistoryToggleAction` (field 97) since 2.1057788672.0 */
+/** the proto schema has `SyncActionValue.groupHistoryToggleAction` (field 97) */
 export type SyncActionValueWithGroupHistoryToggle = proto.ISyncActionValue
 
 export const decodeSyncActionData = (bytes: Uint8Array): proto.ISyncActionData => proto.SyncActionData.decode(bytes)

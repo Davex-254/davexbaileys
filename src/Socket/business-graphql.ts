@@ -1,8 +1,7 @@
 import { Boom } from '@hapi/boom'
 import type { EventEmitter } from 'node:events'
 import { DEFAULT_ORIGIN } from '../Defaults'
-import type { SocketConfig } from '../Types'
-import { httpFetch } from '../Utils/http-request'
+import type { CatalogCollection, Product, ProductCreate, ProductUpdate, SocketConfig } from '../Types'
 import type { ILogger } from '../Utils/logger'
 import { type BinaryNode, getBinaryNodeChild, jidDecode, S_WHATSAPP_NET } from '../WABinary'
 
@@ -78,7 +77,7 @@ export const parseAccessTokenResponse = (node: BinaryNode): BusinessAccessToken 
 	return { token, actorId }
 }
 
-type BusinessGraphQLDeps = {
+export type BusinessGraphQLDeps = {
 	query: (node: BinaryNode, timeoutMs?: number) => Promise<BinaryNode>
 	ws: EventEmitter
 	getMeId: () => string | undefined
@@ -199,12 +198,13 @@ export const makeBusinessGraphQLClient = ({ query, ws, getMeId, logger, config }
 			headers['X-WA-Device-ID'] = String(device)
 		}
 
-		const dispatcher = config.options?.dispatcher
-		const response = await httpFetch(FACEBOOK_GRAPHQL_ENDPOINT, {
+		const dispatcher =
+			config.options?.dispatcher ?? config.fetchAgent ?? (config.options as { agent?: unknown } | undefined)?.agent
+		const response = await fetch(FACEBOOK_GRAPHQL_ENDPOINT, {
 			method: 'POST',
 			headers,
 			body: JSON.stringify({ access_token: accessToken, doc_id: docId, variables, locale: 'en_US' }),
-			...(dispatcher ? { dispatcher } : { agent: config.fetchAgent ?? config.options?.agent }),
+			...(dispatcher ? { dispatcher } : {}),
 			signal: AbortSignal.timeout(60_000)
 		})
 
@@ -253,3 +253,170 @@ export const makeBusinessGraphQLClient = ({ query, ws, getMeId, logger, config }
 
 	return { getAccessToken, invalidateAccessToken, executeCatalogMutation }
 }
+
+/**
+ * Biz catalog GraphQL operations (additive: the existing w:biz:catalog IQ
+ * getCatalog/getCollections/productCreate/productUpdate/productDelete keep
+ * their original behaviour; these back the *GraphQL socket methods).
+ * Persisted query ids rotate server-side, like the MEX ids in Types/Mex.ts.
+ */
+export const BIZ_CATALOG_GRAPHQL_QUERY_IDS = {
+	/** WAWebQueryCatalogQuery (w:mex) */
+	CATALOG: '29516483177936279',
+	/** WAWebQueryProductCollectionsQuery (w:mex) */
+	CATALOG_COLLECTIONS: '29398139243143451',
+	/** WAWebBizCatalogManagementAddProductMutation (Facebook GraphQL) */
+	CATALOG_ADD_PRODUCT: '24249359867999500',
+	/** WAWebBizCatalogManagementEditProductMutation (Facebook GraphQL) */
+	CATALOG_EDIT_PRODUCT: '9889773371084956',
+	/** WAWebBizCatalogManagementDeleteProductMutation (Facebook GraphQL) */
+	CATALOG_DELETE_PRODUCT: '9376108569185474'
+}
+
+export const BIZ_CATALOG_GRAPHQL_DATA_PATHS = {
+	CATALOG: 'xwa_product_catalog_get_product_catalog',
+	CATALOG_COLLECTIONS: 'xwa_product_catalog_get_collections'
+} as const
+
+/** A product as the catalog GraphQL queries return it (WAWebBizParseProductGraphql) */
+export type GraphQLCatalogProduct = {
+	id: string
+	retailer_id?: string | null
+	is_hidden?: boolean | string | null
+	name?: string | null
+	description?: string | null
+	url?: string | null
+	currency?: string | null
+	price?: string | number | null
+	status_info?: { status?: string | null; can_appeal?: boolean | string | null } | null
+	media?: { images?: { original_image_url?: string | null; request_image_url?: string | null }[] | null } | null
+}
+
+/** Response of WAWebQueryCatalogQuery (`xwa_product_catalog_get_product_catalog`) */
+export type GraphQLCatalogResponse = {
+	product_catalog?: {
+		products?: GraphQLCatalogProduct[] | null
+		paging?: { before?: string | null; after?: string | null } | null
+	} | null
+} | null
+
+/** Response of WAWebQueryProductCollectionsQuery (`xwa_product_catalog_get_collections`) */
+export type GraphQLCollectionsResponse = {
+	collections?:
+		| {
+				id: string
+				name?: string | null
+				status_info?: { status?: string | null; can_appeal?: boolean | string | null } | null
+				products?: GraphQLCatalogProduct[] | null
+		  }[]
+		| null
+} | null
+
+const isTrueValue = (value: boolean | string | null | undefined) => value === true || value === 'true'
+
+export const parseProductGraphQL = (product: GraphQLCatalogProduct): Product => {
+	const image = product.media?.images?.[0]
+	return {
+		id: product.id,
+		imageUrls: {
+			requested: image?.request_image_url ?? '',
+			original: image?.original_image_url ?? ''
+		},
+		reviewStatus: { whatsapp: product.status_info?.status ?? '' },
+		availability: 'in stock',
+		name: product.name ?? '',
+		retailerId: product.retailer_id ?? undefined,
+		url: product.url ?? undefined,
+		description: product.description ?? '',
+		price: Number(product.price ?? 0),
+		currency: product.currency ?? '',
+		isHidden: isTrueValue(product.is_hidden)
+	}
+}
+
+/** `product_info` of the catalog add/edit mutations (WAWebBizCatalogManagementParseProductGraphql.productModelToGraphQLInput) */
+export type GraphQLProductInfo = {
+	name: string
+	media: { image: { url: string }[] }
+	is_hidden?: boolean
+	description?: string
+	url?: string
+	retailer_id?: string
+	currency?: string
+	price?: string
+	compliance_info?: { country_code_origin: string }
+	compliance_category?: 'COUNTRY_ORIGIN_EXEMPT'
+}
+
+/** Response of WAWebBizCatalogManagementAddProductMutation / EditProductMutation */
+export type GraphQLProductMutationResponse = {
+	xfb_whatsapp_catalog_add_product?: { product?: GraphQLCatalogProduct | null } | null
+	xfb_whatsapp_catalog_edit_product?: { product?: GraphQLCatalogProduct | null } | null
+}
+
+/** Response of WAWebBizCatalogManagementDeleteProductMutation */
+export type GraphQLProductDeleteResponse = {
+	xfb_whatsapp_catalog_delete_product?: { deleted_count?: number | null } | null
+}
+
+/** Builds `product_info` from a product whose images were already uploaded */
+export const toProductGraphQLInput = (product: ProductCreate | ProductUpdate): GraphQLProductInfo => {
+	const image = product.images.map(img => {
+		if (!('url' in img)) {
+			throw new Boom('Expected img for product to already be uploaded', { statusCode: 400 })
+		}
+
+		return { url: img.url.toString() }
+	})
+	const info: GraphQLProductInfo = { name: product.name, media: { image } }
+	if (typeof product.isHidden !== 'undefined') {
+		info.is_hidden = product.isHidden
+	}
+
+	if (product.description) {
+		info.description = product.description
+	}
+
+	if (product.url) {
+		info.url = product.url
+	}
+
+	if (product.retailerId) {
+		info.retailer_id = product.retailerId
+	}
+
+	if (typeof product.price !== 'undefined' && product.price !== null) {
+		info.currency = product.currency
+		info.price = product.price.toString()
+	}
+
+	if ('originCountryCode' in product) {
+		if (typeof product.originCountryCode === 'undefined') {
+			info.compliance_category = 'COUNTRY_ORIGIN_EXEMPT'
+		} else {
+			info.compliance_info = { country_code_origin: product.originCountryCode }
+		}
+	}
+
+	return info
+}
+
+export const parseCatalogGraphQL = (response: GraphQLCatalogResponse) => {
+	const catalog = response?.product_catalog
+	return {
+		products: (catalog?.products ?? []).map(parseProductGraphQL),
+		nextPageCursor: catalog?.paging?.after || undefined
+	}
+}
+
+export const parseCollectionsGraphQL = (response: GraphQLCollectionsResponse) => ({
+	collections: (response?.collections ?? []).map<CatalogCollection>(collection => ({
+		id: collection.id,
+		name: collection.name ?? '',
+		products: (collection.products ?? []).map(parseProductGraphQL),
+		status: {
+			status: collection.status_info?.status ?? '',
+			canAppeal: isTrueValue(collection.status_info?.can_appeal)
+		}
+	}))
+})

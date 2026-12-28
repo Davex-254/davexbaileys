@@ -16,7 +16,7 @@ import { executeWMexQuery } from './mex'
  *   (`com/whatsapp/newsletter/directory/job/`), GraphQL operations
  *   `NewsletterDirectorySearch` / `NewsletterDirectoryList`, app id
  *   `whatsapp-android-mex`. Both go through the same `w:mex` IQ mechanism
- *   as the rest of the fork (mex.ts): an `<iq type="get" xmlns="w:mex">`
+ *   as the rest of the socket (mex.ts): an `<iq type="get" xmlns="w:mex">`
  *   with a `<query query_id>` child carrying `{ variables }` as JSON.
  * - Persisted query ids, from this APK's
  *   `assets/whatsapp-android-mex_client_persist_ids.json` (`doc_id`):
@@ -35,7 +35,7 @@ import { executeWMexQuery } from './mex'
  *     followers_count/verification: true`, `fetch_image/description/handle/
  *     viewer_metadata/settings/wamo_sub/pinned_messages: false`, and
  *     `fetch_status_metadata` / `fetch_refresh_after_interval`, which the
- *     app overrides from its status-infra config (`C6in.A0k`) — the fork
+ *     app overrides from its status-infra config (`C6in.A0k`) — this
  *     defaults both to false (see `fetchStatusMetadata` option).
  * - Response, from the generated models (`C6v7`/`C6v1` -> `C6v6`/`C6v0` ->
  *   `C6v5`, `C6v2`/`C6v3`/`C6v4`, `C02696vc`, `C6vZ`) and the flatbuffer
@@ -58,8 +58,8 @@ import { executeWMexQuery } from './mex'
  * Caveats — read before trusting this live:
  * - Query ids rotate server-side when the query text changes (username.ts
  *   already notes this). These ids are from the APK on the dev VM; the
- *   fork's older newsletter ids do NOT match this APK's registry for the
- *   same operations (e.g. NewsletterCreate: fork `8823471724422422` vs this
+ *   older newsletter ids in Types/Mex.ts do NOT match this APK's registry for the
+ *   same operations (e.g. NewsletterCreate: `8823471724422422` vs this
  *   APK `27009199332109318` — only UsernameSet/UsernamePinSet match), so
  *   the ids here are the currently-registered Android ones and the
  *   `w:mex` gateway accepting them from a Web socket still needs a live
@@ -67,7 +67,7 @@ import { executeWMexQuery } from './mex'
  *   `setNewsletterDirectoryQueryIds` (same pattern as username.ts) instead
  *   of waiting for a release.
  * - `limit` has no fixed value in the app (it comes from an ab-prop), so
- *   the fork defaults to 50; pass `limit` to page differently.
+ *   this defaults to 50; pass `limit` to page differently.
  * - Not built here: `NewsletterDirectoryCategoryPreview` (doc id
  *   `27432651036395658`) and the recommended feed
  *   `NewsletterRecommended` (`GetDirectoryNewslettersGraphqlJob`, doc id
@@ -118,7 +118,7 @@ export const NEWSLETTER_DIRECTORY_DATA_PATHS = {
 	LIST: 'xwa2_newsletters_directory_list'
 } as const
 
-/** Default page size. The app takes it from an ab-prop; 50 is the fork's choice. */
+/** Default page size. The app takes it from an ab-prop; 50 is the default here. */
 export const NEWSLETTER_DIRECTORY_DEFAULT_LIMIT = 50
 
 /** Default list view. */
@@ -146,7 +146,7 @@ export type NewsletterDirectorySearchOptions = {
 	/**
 	 * Ask for `status_metadata` on each entry (`fetch_status_metadata` and
 	 * `fetch_refresh_after_interval`). The app takes this from its
-	 * status-infra config; the fork defaults it to false.
+	 * status-infra config; this defaults it to false.
 	 */
 	fetchStatusMetadata?: boolean
 }

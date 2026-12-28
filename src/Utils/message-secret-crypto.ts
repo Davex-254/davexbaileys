@@ -1,14 +1,9 @@
-import * as bridge from 'baileys-core'
 import { createCipheriv, createDecipheriv, hkdfSync } from 'crypto'
 
 /**
  * Byte-level message-secret ("addon") crypto: HKDF-SHA256 key derivation and
  * AES-256-GCM, for every `WAUseCaseSecret` addon and for Meta AI bot replies.
- *
- * The work is done by `baileys-core` (Rust, vendored from wacore) when
- * the installed bridge exports it. Older bridges (<= 0.5.5) do not, so the same
- * algorithm is kept here on `node:crypto`. Both paths are checked against the
- * shared known-answer vectors in `packages/core/test/fixtures`.
+ * Implemented on `node:crypto` only.
  */
 
 /** The literal WA Web feeds into the HKDF info for each addon kind */
@@ -114,7 +109,7 @@ const gcmOpen = (key: Uint8Array, iv: Uint8Array, aad: string, payload: Uint8Arr
 const addonAad = (useCase: AddonUseCase, stanzaId: string, addonSender: string) =>
 	AAD_USE_CASES.has(useCase) ? `${stanzaId}\u0000${addonSender}` : ''
 
-/** Pure node:crypto implementation, used when the bridge lacks the WASM functions */
+/** Pure node:crypto implementation */
 export const nodeMessageSecretCrypto: MessageSecretCrypto = {
 	deriveAddonKey(messageSecret, stanzaId, originalSender, addonSender, useCase) {
 		assertSecret(messageSecret)
@@ -172,107 +167,7 @@ export const nodeMessageSecretCrypto: MessageSecretCrypto = {
 	}
 }
 
-/** Shape of the bridge exports added in the core after whatsapp-rust-bridge 0.5.5 */
-interface BridgeMessageSecretExports {
-	deriveAddonKey(
-		messageSecret: Uint8Array,
-		stanzaId: string,
-		originalSender: string,
-		addonSender: string,
-		useCase: string
-	): Uint8Array
-	encryptAddon(
-		plaintext: Uint8Array,
-		messageSecret: Uint8Array,
-		iv: Uint8Array,
-		stanzaId: string,
-		originalSender: string,
-		addonSender: string,
-		useCase: string
-	): Uint8Array
-	decryptAddonWithCandidates(
-		encPayload: Uint8Array,
-		iv: Uint8Array,
-		messageSecret: Uint8Array,
-		stanzaId: string,
-		useCase: string,
-		originalSenders: string[],
-		addonSenders: string[]
-	): { plaintext: Uint8Array; index: number; free?: () => void }
-	deriveBotMessageKey(messageSecret: Uint8Array, msgId: string, targetSender: string, botJid: string): Uint8Array
-	encryptBotMessage(
-		plaintext: Uint8Array,
-		messageSecret: Uint8Array,
-		iv: Uint8Array,
-		msgId: string,
-		targetSender: string,
-		botJid: string
-	): Uint8Array
-	decryptBotMessageWithCandidates(
-		encPayload: Uint8Array,
-		iv: Uint8Array,
-		messageSecret: Uint8Array,
-		msgIds: string[],
-		targetSenders: string[],
-		botJids: string[]
-	): { plaintext: Uint8Array; index: number; free?: () => void }
-}
+/** No native/WASM implementation in this tree; kept for API compatibility */
+export const wasmMessageSecretCrypto: MessageSecretCrypto | undefined = undefined
 
-const takeResult = (result: { plaintext: Uint8Array; index: number; free?: () => void }): CandidateDecryptResult => {
-	try {
-		return { plaintext: result.plaintext, index: result.index }
-	} finally {
-		result.free?.()
-	}
-}
-
-const makeWasmMessageSecretCrypto = (wasm: BridgeMessageSecretExports): MessageSecretCrypto => ({
-	deriveAddonKey: (messageSecret, stanzaId, originalSender, addonSender, useCase) =>
-		wasm.deriveAddonKey(messageSecret, stanzaId, originalSender, addonSender, useCase),
-	encryptAddon: (plaintext, messageSecret, iv, stanzaId, { originalSender, addonSender }, useCase) =>
-		wasm.encryptAddon(plaintext, messageSecret, iv, stanzaId, originalSender, addonSender, useCase),
-	decryptAddon: (encPayload, iv, messageSecret, stanzaId, candidates, useCase) =>
-		takeResult(
-			wasm.decryptAddonWithCandidates(
-				encPayload,
-				iv,
-				messageSecret,
-				stanzaId,
-				useCase,
-				candidates.map(c => c.originalSender),
-				candidates.map(c => c.addonSender)
-			)
-		),
-	deriveBotMessageKey: (messageSecret, { msgId, targetSender, botJid }) =>
-		wasm.deriveBotMessageKey(messageSecret, msgId, targetSender, botJid),
-	encryptBotMessage: (plaintext, messageSecret, iv, { msgId, targetSender, botJid }) =>
-		wasm.encryptBotMessage(plaintext, messageSecret, iv, msgId, targetSender, botJid),
-	decryptBotMessage: (encPayload, iv, messageSecret, candidates) =>
-		takeResult(
-			wasm.decryptBotMessageWithCandidates(
-				encPayload,
-				iv,
-				messageSecret,
-				candidates.map(c => c.msgId),
-				candidates.map(c => c.targetSender),
-				candidates.map(c => c.botJid)
-			)
-		)
-})
-
-const bridgeExports = bridge as unknown as Partial<BridgeMessageSecretExports>
-
-const hasBridgeMessageSecret = (exports: Partial<BridgeMessageSecretExports>): exports is BridgeMessageSecretExports =>
-	typeof exports.deriveAddonKey === 'function' &&
-	typeof exports.encryptAddon === 'function' &&
-	typeof exports.decryptAddonWithCandidates === 'function' &&
-	typeof exports.deriveBotMessageKey === 'function' &&
-	typeof exports.encryptBotMessage === 'function' &&
-	typeof exports.decryptBotMessageWithCandidates === 'function'
-
-/** The Rust implementation, or undefined when the installed bridge predates it */
-export const wasmMessageSecretCrypto: MessageSecretCrypto | undefined = hasBridgeMessageSecret(bridgeExports)
-	? makeWasmMessageSecretCrypto(bridgeExports)
-	: undefined
-
-export const messageSecretCrypto: MessageSecretCrypto = wasmMessageSecretCrypto ?? nodeMessageSecretCrypto
+export const messageSecretCrypto: MessageSecretCrypto = nodeMessageSecretCrypto

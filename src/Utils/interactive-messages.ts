@@ -1,5 +1,6 @@
 import { Boom } from '@hapi/boom'
-import { proto } from 'protococktail'
+import { proto } from '../../WAProto/index.js'
+import type { WAMediaUpload, WAMessage, WAMessageContent } from '../Types'
 import type {
 	ButtonsHeader,
 	InteractiveHeader,
@@ -12,11 +13,8 @@ import type {
 	ReplyButton,
 	ReplyButtonsOptions,
 	TemplateButton,
-	TemplateOptions,
-	WAMediaUpload,
-	WAMessage,
-	WAMessageContent
-} from '../Types'
+	TemplateOptions
+} from '../Types/Interactive'
 import { type BinaryNode, jidDecode } from '../WABinary'
 import type { ILogger } from './logger'
 

@@ -1,9 +1,9 @@
-import { proto } from 'protococktail'
+import { proto } from '../../WAProto/index.js'
 
 const { AssociationType } = proto.MessageAssociation
 
-// The published protococktail schema predates the last six values. Its
-// protobufjs codec can still write and read them as integer enum values.
+// The last six values are newer than some published schemas; the protobufjs
+// codec can still write and read them as integer enum values.
 type NewerAssociationTypeName =
 	| 'POLL_ADD_OPTION'
 	| 'AV1_VIDEO_DUAL_UPLOAD'
