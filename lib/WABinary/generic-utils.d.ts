@@ -1,4 +1,4 @@
-import { proto } from 'protococktail';
+import { proto } from '../../WAProto/index.js';
 import { type BinaryNode } from './types.js';
 export declare const getBinaryNodeChildren: (node: BinaryNode | undefined, childTag: string) => BinaryNode[];
 export declare const getBinaryNodeChild: (node: BinaryNode | undefined, childTag: string) => BinaryNode | undefined;
@@ -12,10 +12,4 @@ export declare const reduceBinaryNodeToDictionary: (node: BinaryNode, tag: strin
 };
 export declare const getBinaryNodeMessages: ({ content }: BinaryNode) => proto.WebMessageInfo[];
 export declare function binaryNodeToString(node: BinaryNode | BinaryNode['content'], i?: number): string;
-/**
- * Build the `<biz>` binary node for interactive/business-labelled messages.
- * NOTE: the "v" and "name" values influence how WhatsApp renders & validates flows.
- * @param message normalized message content (post-normalizeMessageContent)
- * @returns binary node with shape { tag, attrs, [content] }
- */
-export declare const getBizBinaryNode: (message: proto.IMessage) => BinaryNode;
+//# sourceMappingURL=generic-utils.d.ts.map

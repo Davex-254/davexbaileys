@@ -1,47 +1,16 @@
-import { proto } from 'protococktail';
 import type { Readable } from 'stream';
 import type { URL } from 'url';
+import { proto } from '../../WAProto/index.js';
 import type { MediaType } from '../Defaults/index.js';
 import type { BinaryNode } from '../WABinary/index.js';
 import type { GroupMetadata } from './GroupMetadata.js';
-import type { InteractiveMessageOptions, ListOptions, NativeFlowResponseOptions, ReplyButtonsOptions, TemplateOptions } from './Interactive.js';
-import type { WAMessageAssociationType } from './MessageAssociation.js';
-import type { CacheStore, HttpRequestOptions } from './Socket.js';
+import type { CacheStore } from './Socket.js';
 export { proto as WAProto };
-export type { WAMessageAssociationType } from './MessageAssociation.js';
-/**
- * `Message.PollAddOptionMessage` (Message field 121 in WhatsApp Web): an option added to a
- * poll after it was created. protococktail does not ship it yet, so Baileys codes it by hand
- * where it reads one (group history bundles).
- */
-export type PollAddOptionMessage = {
-    pollCreationMessageKey?: proto.IMessageKey;
-    addOption?: {
-        optionName?: string;
-        optionHash?: string;
-        optionDatetime?: number;
-    };
-    metadata?: {
-        pollNameHash?: Uint8Array;
-        lastEditStanzaId?: string;
-    };
-};
 export type WAMessage = proto.IWebMessageInfo & {
     key: WAMessageKey;
-    /** A publication audience, never inferred from a quoted status or mention. */
-    statusKind?: 'personal' | 'group' | 'channel';
     messageStubParameters?: any;
     category?: string;
     retryCount?: number;
-    /**
-     * Set when the message is a group status post, or an addon (reaction, revoke) the server
-     * flagged as belonging to a group status. `key.remoteJid` is the group and `key.participant`
-     * the author. Not part of the protobuf, so stores that serialise `WebMessageInfo` drop it;
-     * `isGroupStatusMessage` also checks the `groupStatusMessageV2` wrapper.
-     */
-    isGroupStatus?: boolean;
-    /** the added poll option of a poll add-option message imported from a group history bundle */
-    pollAddOption?: PollAddOptionMessage;
 };
 export type WAMessageContent = proto.IMessage;
 export type WAContactMessage = proto.Message.IContactMessage;
@@ -69,13 +38,12 @@ export type WAMediaPayloadStream = {
     stream: Readable;
 };
 export type WAMediaUpload = Buffer | WAMediaPayloadStream | WAMediaPayloadURL;
-/** Set of message types that are supported by the library */
 export type MessageType = keyof proto.Message;
 export declare enum WAMessageAddressingMode {
     PN = "pn",
     LID = "lid"
 }
-export type MessageWithContextInfo = 'imageMessage' | 'contactMessage' | 'locationMessage' | 'extendedTextMessage' | 'documentMessage' | 'audioMessage' | 'videoMessage' | 'call' | 'contactsArrayMessage' | 'liveLocationMessage' | 'templateMessage' | 'stickerMessage' | 'groupInviteMessage' | 'templateButtonReplyMessage' | 'productMessage' | 'listMessage' | 'orderMessage' | 'listResponseMessage' | 'buttonsMessage' | 'buttonsResponseMessage' | 'interactiveMessage' | 'interactiveResponseMessage' | 'pollCreationMessage' | 'requestPhoneNumberMessage' | 'requestLocationMessage' | 'messageHistoryBundle' | 'eventMessage' | 'newsletterAdminInviteMessage' | 'albumMessage' | 'stickerPackMessage' | 'pollResultSnapshotMessage' | 'messageHistoryNotice';
+export type MessageWithContextInfo = 'imageMessage' | 'contactMessage' | 'locationMessage' | 'extendedTextMessage' | 'documentMessage' | 'audioMessage' | 'videoMessage' | 'call' | 'contactsArrayMessage' | 'liveLocationMessage' | 'templateMessage' | 'stickerMessage' | 'groupInviteMessage' | 'templateButtonReplyMessage' | 'productMessage' | 'listMessage' | 'orderMessage' | 'listResponseMessage' | 'buttonsMessage' | 'buttonsResponseMessage' | 'interactiveMessage' | 'interactiveResponseMessage' | 'pollCreationMessage' | 'requestPhoneNumberMessage' | 'messageHistoryBundle' | 'eventMessage' | 'newsletterAdminInviteMessage' | 'albumMessage' | 'stickerPackMessage' | 'pollResultSnapshotMessage' | 'messageHistoryNotice';
 export type DownloadableMessage = {
     mediaKey?: Uint8Array | null;
     directPath?: string | null;
@@ -101,23 +69,14 @@ export interface WAUrlInfo {
     originalThumbnailUrl?: string;
 }
 type Mentionable = {
-    /** list of jids that are mentioned in the accompanying text */
     mentions?: string[];
-    /** mention all */
     mentionAll?: boolean;
 };
 type Contextable = {
-    /** add contextInfo to the message */
     contextInfo?: proto.IContextInfo;
 };
 type ViewOnce = {
     viewOnce?: boolean;
-};
-type ViewOnceV2 = {
-    /** davexbaileys: send as view-once using the V2 envelope (required for view-once text) */
-    viewOnceV2?: boolean;
-    /** davexbaileys: V2 extension envelope (voice-note-capable variant) */
-    viewOnceV2Extension?: boolean;
 };
 type Editable = {
     edit?: WAMessageKey;
@@ -129,57 +88,13 @@ type WithDimensions = {
 export type PollMessageOptions = {
     name: string;
     selectableCount?: number;
-    /** davexbaileys alias for selectableCount, matching the proto field name; wins if both given */
-    selectableOptionsCount?: number;
     values: string[];
-    /**
-     * Poll option type. Defaults to text options.
-     * `'IMAGE'` makes an image poll: pass `optionImageHashes`, then send each option image
-     * with a `MEDIA_POLL` association to the poll.
-     */
-    contentType?: 'TEXT' | 'IMAGE';
-    /** Required when `contentType` is `'IMAGE'`. SHA-256 digest of each option image, in the same order as values. WhatsApp Web uses these to match the images to their options. */
-    optionImageHashes?: Uint8Array[];
-    /** 32 byte message secret to encrypt poll selections */
     messageSecret?: Uint8Array;
     toAnnouncementGroup?: boolean;
-    /** davexbaileys: 0 = regular poll, 1 = quiz (one correct answer); defaults to 0 */
-    pollType?: proto.Message.PollType;
-    /** davexbaileys: correct option for a quiz poll; must be one of values */
-    correctAnswer?: string;
-    /** davexbaileys: unix seconds when the poll closes; must be in the future */
-    endTime?: number;
-    /** davexbaileys: hide voter names in results */
-    hideParticipantName?: boolean;
-    /** davexbaileys: let participants add their own options */
-    allowAddOption?: boolean;
 };
 export type PollAddOptionOptions = {
-    /** Key of the poll creation message the option is added to */
-    key: WAMessageKey;
-    optionName: string;
-    /** 32 byte poll message secret; looked up from the stored poll when omitted */
-    messageSecret?: Uint8Array;
-};
-export type PollVoteOptions = {
-    /** Key of the poll creation message */
-    key: WAMessageKey;
-    /**
-     * Names of the chosen options, exactly as in the poll. This replaces your earlier vote; an empty
-     * array removes it. Image poll options go by the `optionHash` bytes from the poll instead.
-     */
-    selectedOptions: (string | Uint8Array)[];
-    /** 32 byte poll message secret; looked up from the stored poll when omitted */
-    messageSecret?: Uint8Array;
-};
-export type EventResponseOptions = {
-    /** Key of the event message */
-    key: WAMessageKey;
-    response: 'going' | 'notGoing' | 'maybe';
-    /** People you bring along, for events with `extraGuestsAllowed` */
-    extraGuestCount?: number;
-    /** 32 byte event message secret; looked up from the stored event when omitted */
-    messageSecret?: Uint8Array;
+    pollCreationMessageKey: WAMessageKey;
+    option: string;
 };
 export type EventMessageOptions = {
     name: string;
@@ -191,11 +106,8 @@ export type EventMessageOptions = {
     isCancelled?: boolean;
     isScheduleCall?: boolean;
     extraGuestsAllowed?: boolean;
-    /** Remind guests this many seconds before the event starts */
-    reminderOffsetSec?: number;
     messageSecret?: Uint8Array<ArrayBufferLike>;
 };
-/** davexbaileys: content and external-ad metadata for a WhatsApp article card. */
 export type ArticleCardOptions = {
     text?: string;
     title: string;
@@ -208,9 +120,7 @@ export type ArticleCardOptions = {
     showAdAttribution?: boolean;
 };
 export type AlbumMessageOptions = {
-    /** Number of images expected in the album */
     expectedImageCount?: number;
-    /** Number of videos expected in the album */
     expectedVideoCount?: number;
 };
 type SharePhoneNumber = {
@@ -219,33 +129,6 @@ type SharePhoneNumber = {
 type RequestPhoneNumber = {
     requestPhoneNumber: boolean;
 };
-type RequestLocation = {
-    /** Ask the recipient to share their location */
-    requestLocation: boolean;
-};
-type AssociableMessage = {
-    /** Link this message to a previously sent message by passing that message or its key. */
-    association?: {
-        type: WAMessageAssociationType;
-        parent: WAMessageKey | WAMessage;
-    };
-};
-/**
- * davexbaileys: react to a message with a sticker. Sent as a `stickerMessage`
- * carrying a `STICKER_ANNOTATION` (11) message association whose
- * `parentMessageKey` is `key`, the shape WhatsApp itself uses for sticker
- * reactions. The sticker is a regular WebP upload, same as sticker content.
- */
-export type StickerReactOptions = {
-    /** key of the message being reacted to */
-    key: WAMessageKey;
-    sticker: WAMediaUpload;
-    isAnimated?: boolean;
-    isAiSticker?: boolean;
-    isAvatar?: boolean;
-    isLottie?: boolean;
-    accessibilityLabel?: string;
-} & WithDimensions;
 export type AnyMediaMessageContent = (({
     image: WAMediaUpload;
     caption?: string;
@@ -255,26 +138,18 @@ export type AnyMediaMessageContent = (({
     caption?: string;
     gifPlayback?: boolean;
     jpegThumbnail?: string;
-    /** duration in seconds; read from the file when not set, as are width & height */
-    seconds?: number;
-    /** if set to true, will send as a `video note` */
     ptv?: boolean;
 } & Mentionable & Contextable & WithDimensions) | {
     audio: WAMediaUpload;
-    /** if set to true, will send as a `voice note` */
     ptt?: boolean;
-    /** optionally tell the duration of the audio */
     seconds?: number;
 } | ({
     sticker: WAMediaUpload;
     isAnimated?: boolean;
-    /** davexbaileys: mark sticker as WhatsApp AI generated */
     isAiSticker?: boolean;
     isAvatar?: boolean;
     isLottie?: boolean;
     accessibilityLabel?: string;
-    /** sound to play with the sticker: Ogg Opus or MP4/M4A, at most 1 MB and 30 seconds */
-    sound?: WAMediaUpload;
 } & WithDimensions) | ({
     document: WAMediaUpload;
     mimetype: string;
@@ -282,88 +157,13 @@ export type AnyMediaMessageContent = (({
     caption?: string;
 } & Contextable)) & {
     mimetype?: string;
-} & Editable & AssociableMessage & {
-    /** @deprecated Use `association: { type: 'MEDIA_ALBUM', parent: albumParentKey }` instead. */
+} & Editable & {
     albumParentKey?: WAMessageKey;
 };
 export type ButtonReplyInfo = {
     displayText: string;
     id: string;
     index: number;
-    /** Index of the carousel card whose button was pressed (template replies only) */
-    carouselCardIndex?: number;
-};
-/**
- * Text or media with reply buttons, sent as an `interactiveMessage` with native flow quick replies,
- * the form every client renders. Recipients reply with a `templateButtonReplyMessage`, which
- * `getInteractiveResponse` reads as `type: 'template'` with the same `id` and `text`.
- *
- * @example
- * ```ts
- * await sock.sendMessage(jid, {
- * 	replyButtons: {
- * 		body: 'Continue?',
- * 		buttons: [
- * 			{ id: 'yes', text: 'Yes' },
- * 			{ id: 'no', text: 'No' }
- * 		]
- * 	}
- * })
- * ```
- */
-export type ButtonsMessageContent = {
-    replyButtons: ReplyButtonsOptions;
-} & Mentionable & Contextable;
-/**
- * Text or media with template buttons, sent as a `templateMessage`.
- * WhatsApp shows templates only when they come from the Business API, so recipients usually
- * see nothing. Prefer `interactive` for new code.
- */
-export type TemplateMessageContent = {
-    template: TemplateOptions;
-} & Mentionable & Contextable;
-/** A single-select list, sent as a `listMessage`. Recipients reply with a `listResponseMessage`. */
-export type ListMessageContent = {
-    list: ListOptions;
-} & Mentionable & Contextable;
-/** An `interactiveMessage` with native flow buttons or a carousel */
-export type InteractiveMessageContent = {
-    interactive: InteractiveMessageOptions;
-} & Mentionable & Contextable;
-/** One sticker of a {@link StickerPackOptions} */
-export type StickerPackSticker = {
-    /** WebP image, at most 1 MB. Other image formats are converted when `sharp` is installed */
-    data: WAMediaUpload;
-    /** emojis the sticker stands for; the pack can carry at most 180 in total */
-    emojis?: string[];
-    /** text for screen readers */
-    accessibilityLabel?: string;
-};
-/**
- * A sticker pack, sent as a `stickerPackMessage` that recipients can open and save.
- *
- * @example
- * ```ts
- * await sock.sendMessage(jid, {
- * 	stickerPack: {
- * 		name: 'Cats',
- * 		publisher: 'Me',
- * 		cover: { url: './cover.png' },
- * 		stickers: [{ data: { url: './cat-1.webp' }, emojis: ['😺'] }]
- * 	}
- * })
- * ```
- */
-export type StickerPackOptions = {
-    name: string;
-    publisher: string;
-    /** tray icon of the pack; needs `sharp` or `jimp` unless it is already a PNG */
-    cover: WAMediaUpload;
-    /** 1 to 60 stickers */
-    stickers: StickerPackSticker[];
-    description?: string;
-    /** letters, digits, `.`, `_` and `-`; a random ID is used when not set */
-    packId?: string;
 };
 export type GroupInviteInfo = {
     inviteCode: string;
@@ -375,105 +175,137 @@ export type GroupInviteInfo = {
 export type WASendableProduct = Omit<proto.Message.ProductMessage.IProductSnapshot, 'productImage'> & {
     productImage: WAMediaUpload;
 };
-export type DavexNativeFlowSection = {
-    /** Section heading shown above its rows. */
+export type ButtonMessageOptions = {
+    buttons: proto.Message.ButtonsMessage.IButton[];
+    text?: string;
+    footer?: string;
+    caption?: string;
+};
+export type TemplateButtonMessageOptions = {
+    templateButtons: proto.Message.TemplateMessage.IHydratedFourRowTemplate['hydratedButtons'];
+    text?: string;
+    footer?: string;
+    caption?: string;
+};
+export type ListMessageOptions = {
+    sections: proto.Message.ListMessage.ISection[];
+    buttonText: string;
     title?: string;
-    rows: {
-        id: string;
+    text?: string;
+    footer?: string;
+};
+export type InteractiveMessageOptions = {
+    interactiveMessage: {
+        title?: string;
+        footer?: string;
+        thumbnail?: string;
+        image?: WAMediaUpload | {
+            url: string;
+        };
+        video?: WAMediaUpload | {
+            url: string;
+        };
+        document?: WAMediaUpload;
+        mimetype?: string;
+        fileName?: string;
+        jpegThumbnail?: WAMediaUpload | {
+            url: string;
+        };
+        contextInfo?: proto.IContextInfo;
+        externalAdReply?: proto.IContextInfo['externalAdReply'];
+        buttons?: any[];
+        nativeFlowMessage?: proto.Message.InteractiveMessage.INativeFlowMessage;
+        header?: string;
+    };
+};
+export type GroupStatusMessageOptions = {
+    groupStatusMessage: AnyMediaMessageContent | {
+        text: string;
+    } | {
+        message: proto.IMessage;
+    };
+};
+export type AlbumSendOptions = {
+    albumMessage: Array<AnyMediaMessageContent>;
+};
+export type PaymentMessageOptions = {
+    requestPaymentMessage: {
+        amount?: number;
+        currency?: string;
+        from?: string;
+        expiry?: number;
+        note?: string;
+        sticker?: {
+            stickerMessage: proto.Message.IStickerMessage;
+        };
+        background?: any;
+    };
+};
+export type ProductSendOptions = {
+    productMessage: {
         title: string;
         description?: string;
-        header?: string;
-    }[];
+        thumbnail?: WAMediaUpload | {
+            url: string;
+        };
+        productId: string;
+        retailerId?: string;
+        url?: string;
+        body?: string;
+        footer?: string;
+        buttons?: any[];
+        priceAmount1000?: number;
+        currencyCode?: string;
+    };
 };
-/**
- * One native-flow button, as authored by the caller.
- * Shorthand keys map to a native-flow row: `id` -> quick_reply,
- * `copy` -> cta_copy, `url` -> cta_url, `call` -> cta_call,
- * `sections` -> single_select. `text`/`buttonText` is the display text,
- * `icon` is upper-cased automatically, `useWebview` opens a cta_url in a
- * webview instead of the browser.
- */
-export type DavexNativeFlowButtonShorthand = {
-    id?: string;
-    copy?: string;
-    url?: string;
-    call?: string;
-    sections?: DavexNativeFlowSection[];
+export type PollResultMessageOptions = {
+    pollResultMessage: {
+        name: string;
+        pollVotes: Array<{
+            optionName: string;
+            optionVoteCount: number | string;
+        }>;
+    };
+};
+export type InteractiveButtonsMessageOptions = {
+    interactiveButtons: proto.Message.InteractiveMessage.NativeFlowMessage.INativeFlowButton[];
     text?: string;
-    buttonText?: string;
-    icon?: string;
-    useWebview?: boolean;
+    caption?: string;
+    title?: string;
+    subtitle?: string;
+    footer?: string;
+    media?: boolean;
+    contextInfo?: proto.IContextInfo;
+    mentions?: string[];
+    mentionAll?: boolean;
 };
-/** An already-shaped native-flow row, passed through untouched. */
-export type DavexNativeFlowButtonRow = {
-    name: string;
-    buttonParamsJson: string;
+export type ShopMessageOptions = {
+    shop: proto.Message.InteractiveMessage.ShopMessage.Surface;
+    id?: string;
+    text?: string;
+    caption?: string;
+    title?: string;
+    subtitle?: string;
+    footer?: string;
+    media?: boolean;
+    contextInfo?: proto.IContextInfo;
+    mentions?: string[];
+    mentionAll?: boolean;
 };
-export type DavexNativeFlowButton = DavexNativeFlowButtonShorthand | DavexNativeFlowButtonRow;
 export type AnyRegularMessageContent = (({
     text: string;
     linkPreview?: WAUrlInfo | null;
-} & Mentionable & Contextable & Editable) | ({
-    /** Native-flow interactive buttons (cta_url, cta_copy, quick_reply, single_select, cta_call). */
-    nativeFlow?: DavexNativeFlowButton[] | {
-        buttons: DavexNativeFlowButton[];
-    };
-    /** Alias for `nativeFlow` (gifted-btns style). */
-    interactiveButtons?: DavexNativeFlowButton[] | {
-        buttons: DavexNativeFlowButton[];
-    };
-    /** Body text of the interactive message. */
-    text?: string;
-    /** Caption used as the body when a media header is attached. */
-    caption?: string;
-    /** Footer text. */
-    footer?: string;
-    /** Header title (media header only). */
-    title?: string;
-    /** Header subtitle (media header only). */
-    subtitle?: string;
-    /** Audio footer (voice note attached as the footer). */
-    audioFooter?: WAMediaUpload;
-    /** Business JID for a collection (catalog) header. */
-    bizJid?: string;
-    /** Storefront surface for a shop header. */
-    shopSurface?: string;
-    /** Template / collection id. */
-    id?: string;
-    /** Limited-time-offer banner text. */
-    offerText?: string;
-    offerUrl?: string;
-    offerCode?: string;
-    offerExpiration?: number;
-    /** Bottom-sheet entry point text. */
-    optionText?: string;
-    optionTitle?: string;
-    /** Media for the interactive header (image / video / document / location / product). `audio` is NOT valid here — it is rejected with a Boom 400. */
-    image?: WAMediaUpload;
-    video?: WAMediaUpload;
-    document?: WAMediaUpload;
-    location?: WALocationMessage;
-    product?: WASendableProduct;
-    audio?: WAMediaUpload;
-    ptt?: boolean;
-    ptv?: boolean;
-    gifPlayback?: boolean;
-    seconds?: number;
-    jpegThumbnail?: string;
-    mimetype?: string;
 } & Mentionable & Contextable & Editable) | AnyMediaMessageContent | {
-    /** davexbaileys: add one option to an existing poll (raw, no secret needed). */
-    pollAddOption: {
-        pollCreationMessageKey: WAMessageKey;
-        option: string;
-    };
-} | {
-    stickerPack: StickerPackOptions;
-} | {
     event: EventMessageOptions;
 } | ({
     poll: PollMessageOptions;
-} & Mentionable & Contextable & Editable) | ({
+} & Mentionable & Contextable & Editable) | {
+    pollAddOption: PollAddOptionOptions;
+} | {
+    pollUpdateMessage: proto.Message.IPollUpdateMessage;
+} | {
+    pollAddOptionMessage: proto.Message.IPollAddOptionMessage;
+} | ({
     album: AlbumMessageOptions;
 } & Contextable & Mentionable) | {
     contacts: {
@@ -485,238 +317,78 @@ export type AnyRegularMessageContent = (({
 } | {
     react: proto.Message.IReactionMessage;
 } | {
-    /** davexbaileys: react to a message with a sticker (STICKER_ANNOTATION association) */
-    stickerReact: StickerReactOptions;
-} | {
     buttonReply: ButtonReplyInfo;
     type: 'template' | 'plain';
 } | {
     groupInvite: GroupInviteInfo;
-} | ButtonsMessageContent | TemplateMessageContent | ListMessageContent | InteractiveMessageContent | ({
-    /** Answer a native flow with an `interactiveResponseMessage` */
-    nativeFlowResponse: NativeFlowResponseOptions;
-} & Contextable) | {
+} | {
     listReply: Omit<proto.Message.IListResponseMessage, 'contextInfo'>;
 } | {
     pin: WAMessageKey;
     type: proto.PinInChat.Type;
-    /**
-     * 24 hours, 7 days, 30 days
-     */
     time?: 86400 | 604800 | 2592000;
 } | {
     product: WASendableProduct;
     businessOwnerJid?: string;
     body?: string;
     footer?: string;
-} | ({
-    /** davexbaileys: markdown containing one or more pipe tables to render natively. */
-    markdownTable: string;
-    tableTitle?: string;
-} & Contextable) | ({
-    /**
-     * davexbaileys: text with Markdown links, e.g.
-     * `Visit [ProwlPay](https://prowlpay.co.ke) for more info`, sent
-     * through the AI rich-response renderer so the label renders as
-     * blue clickable text. Client-gated; phone-test before relying on it.
-     */
-    linkedText: string;
-} & Contextable) | {
-    /** davexbaileys: set a chat theme (colour scheme and/or wallpaper). */
-    chatTheme: ChatThemeContent;
-} | {
-    pollUpdateMessage: proto.Message.IPollUpdateMessage;
-} | {
-    pollAddOptionMessage: proto.Message.IPollAddOptionMessage;
-} | SharePhoneNumber | RequestPhoneNumber | RequestLocation) & ViewOnce & ViewOnceV2 & AssociableMessage;
-export type AnyMessageContent = AnyRegularMessageContent | ({
+} | SharePhoneNumber | RequestPhoneNumber | ButtonMessageOptions | TemplateButtonMessageOptions | ListMessageOptions | InteractiveMessageOptions | GroupStatusMessageOptions | AlbumSendOptions | PaymentMessageOptions | ProductSendOptions | PollResultMessageOptions | InteractiveButtonsMessageOptions | ShopMessageOptions) & ViewOnce;
+export type AnyMessageContent = AnyRegularMessageContent | {
     forward: WAMessage;
     force?: boolean;
-} & AssociableMessage) | {
-    /** Delete your message or anyone's message in a group (admin required) */
+} | {
     delete: WAMessageKey;
-} | {
-    /** Add an option to an existing poll */
-    addPollOption: PollAddOptionOptions;
-} | {
-    /** Vote in a poll, change your vote or remove it */
-    pollVote: PollVoteOptions;
-} | {
-    /** Answer an event invitation */
-    eventResponse: EventResponseOptions;
-} | {
-    /** Keep a message in a chat with disappearing messages */
-    keep: WAMessageKey;
-} | {
-    /** Undo `keep`, so the message disappears again */
-    unkeep: WAMessageKey;
 } | {
     disappearingMessagesInChat: boolean | number;
 } | {
     limitSharing: boolean;
 };
-/**
- * A chat theme setting, as sent in a CHAT_THEME_SETTING protocol message.
- * Either a colour scheme, a wallpaper, or `clearTheme` must be given.
- * `chatThemeId` is a WhatsApp theme name (e.g. 'Royal-Blue'); it is
- * normalised to the colour-scheme form by adding '@Tonal' when it has no
- * '@'. Use `colorSchemeId` when you already have the complete value
- * (e.g. 'Royal-Blue@Tonal', 'Default-Blue@Minimal').
- */
-export type ChatThemeContent = {
-    /** complete colour-scheme id, e.g. 'Royal-Blue@Tonal' */
-    colorSchemeId?: string;
-    /** WhatsApp theme name, e.g. 'Royal-Blue' — normalised to '<name>@Tonal' */
-    chatThemeId?: string;
-    /** remove the chat's theme entirely */
-    clearTheme?: boolean;
-    /** WhatsApp's default wallpaper; `true` or `{ isDoodleEnabled }` */
-    defaultWallpaper?: boolean | {
-        isDoodleEnabled?: boolean;
-    };
-    /** solid-colour wallpaper; hex strings ('#RRGGBB' / '#AARRGGBB') or ARGB numbers */
-    solidColor?: {
-        color?: string | number;
-        colorLight?: string | number;
-        colorDark?: string | number;
-        doodleColorLight?: string | number;
-        doodleColorDark?: string | number;
-        isDoodleEnabled?: boolean;
-    };
-    /** a stock wallpaper by id, with dim level 0-1 */
-    stockImage?: {
-        stockImageId?: string;
-        id?: string;
-        dimLevel?: number;
-        opacity?: number;
-    };
-    /** an animated wallpaper by id, with dim level 0-1 */
-    animatedWallpaper?: {
-        animatedWallpaperId?: string;
-        id?: string;
-        dimLevel?: number;
-        opacity?: number;
-    };
-    /** wallpaper dim level 0-1, used when a wallpaper omits its own */
-    dimLevel?: number;
-    settingTimestampMs?: number;
-};
 export type GroupMetadataParticipants = Pick<GroupMetadata, 'participants'>;
 type MinimalRelayOptions = {
-    /** override the message ID with a custom provided string */
     messageId?: string;
-    /** should we use group metadata cache, or fetch afresh from the server; default assumed to be "true" */
     useCachedGroupMetadata?: boolean;
-    /** Mark a newsletter post as subscriber-only. Omit for ordinary posts. */
-    newsletterSubscriberOnly?: boolean;
 };
 export type MessageRelayOptions = MinimalRelayOptions & {
-    /** only send to a specific participant; used when a message decryption fails for a single user */
+    quoted?: WAMessage;
     participant?: {
         jid: string;
         count: number;
     };
-    /** additional attributes to add to the WA binary node */
     additionalAttributes?: {
         [_: string]: string;
     };
     additionalNodes?: BinaryNode[];
-    /** should we use the devices cache, or fetch afresh from the server; default assumed to be "true" */
     useUserDevicesCache?: boolean;
-    /** jid list of participants for status@broadcast */
     statusJidList?: string[];
-    /** mark the stanza as a group status (`<meta is_group_status="true">`); the jid must be a group */
-    groupStatus?: boolean;
+    isSecret?: boolean;
+    protected?: boolean;
+    me?: boolean;
 };
-/** options for `sock.sendGroupHistory` */
-export type SendGroupHistoryOptions = {
-    /**
-     * send the MessageHistoryNotice to the whole group after the bundle is acknowledged,
-     * so other members know these receivers already got the history (default true, as WA Web)
-     */
-    sendNotice?: boolean;
-    /** maximum number of messages in the bundle (default and WA Web limit: 100; larger values are capped) */
-    limit?: number;
-    /** only share messages newer than this many seconds (default and WA Web limit: 30 days; larger values are capped) */
-    timeLimitSeconds?: number;
-    /** timeout for the bundle upload */
+export type ChatThemeColorOptions = {
+    backgroundLightArgb?: number;
+    backgroundDarkArgb?: number;
+    colorLight?: string;
+    colorDark?: string;
+    isDoodleEnabled?: boolean;
+};
+export type ChatWallpaperOptions = {
+    dimLevel?: number;
+    settingTimestampMs?: number;
     mediaUploadTimeoutMs?: number;
-    /**
-     * messages currently pinned in the group, most recently pinned first. A pin older than the
-     * time window goes in as an out-of-window pin, as WA Web does (text-like messages only).
-     */
-    pinnedMessages?: WAMessage[];
-    /**
-     * comments on the shared messages, sent in the bundle's `commentMessages` (WA Web does not fill this yet).
-     * Comments whose `commentMetadata.commentParentKey` is not a bundled message are left out.
-     */
-    commentMessages?: WAMessage[];
-    /** the chat theme message, sent as the bundle's `themeMessage` (WA Web does not fill this yet) */
-    themeMessage?: WAMessage;
-    /**
-     * options added to shared polls: messages with `pollAddOption` and a
-     * `messageContextInfo.messageAssociation.parentMessageKey` pointing at the poll.
-     * They go into the bundle's poll add-option lists.
-     */
-    pollAddOptionMessages?: WAMessage[];
-};
-/** result of `sock.sendGroupHistory` */
-export type SendGroupHistoryResult = {
-    /** the MessageHistoryBundle message, sent only to the receivers and my other devices */
-    bundle: WAMessage;
-    /** the MessageHistoryNotice message sent to the group, unless `sendNotice` was false or it failed */
-    notice?: WAMessage;
-    /**
-     * set when the server accepted the bundle but relaying the notice failed. Only errors seen
-     * while relaying are reported; the notice's own server ack is not awaited
-     */
-    noticeError?: Error;
-    /**
-     * keys of the in-window messages that went into the bundle, newest first. Out-of-window pins,
-     * comments, the theme and poll add-option messages are not listed.
-     */
-    sharedMessageKeys: WAMessageKey[];
 };
 export type MiscMessageGenerationOptions = MinimalRelayOptions & {
-    /** optional, if you want to manually set the timestamp of the message */
+    logger?: ILogger;
     timestamp?: Date;
-    /** the message you want to quote */
     quoted?: WAMessage;
-    /** disappearing messages settings */
     ephemeralExpiration?: number | string;
-    /**
-     * timeout for media upload to WA server.
-     * On Node.js it is how long an upload may go without network activity before the next host is tried
-     * (default 60 seconds, 0 turns it off). On other runtimes it is the total time allowed (no default).
-     */
     mediaUploadTimeoutMs?: number;
-    /** jid list of participants for status@broadcast */
     statusJidList?: string[];
-    /** background color for a text or voice note status: `#RRGGBB`, `#AARRGGBB` or a number (`0xAARRGGBB`) */
-    backgroundColor?: string | number;
-    /** font type for status */
+    backgroundColor?: string;
     font?: number;
-    /** if it is broadcast */
     broadcast?: boolean;
-    /**
-     * Send to a group as a group status. Posts are wrapped in `groupStatusMessageV2`; reactions and
-     * deletes that target a group status are sent unwrapped with the group status meta flag.
-     */
-    groupStatus?: boolean;
-    /**
-     * Users or groups to mention in a status sent to `status@broadcast` (at most 5). Each target
-     * also gets a mention notice. Include the people who should see the status in `statusJidList`.
-     */
-    statusMentions?: string[];
-    /**
-     * Schedule the message to be posted at this time (a `Date` or unix seconds) instead of now.
-     * Only text, or one image or video that is not view once, can be scheduled, in individual chats and groups.
-     * The message is sent now, encrypted, and WhatsApp posts it at that time
-     */
-    scheduledTimestamp?: Date | number;
 };
 export type MessageGenerationOptionsFromContent = MiscMessageGenerationOptions & {
-    userJid: string;
+    userJid?: string;
 };
 export type WAMediaUploadFunction = (encFilePath: string, opts: {
     fileEncSha256B64: string;
@@ -724,26 +396,22 @@ export type WAMediaUploadFunction = (encFilePath: string, opts: {
     timeoutMs?: number;
     newsletter?: boolean;
 }) => Promise<{
-    mediaUrl: string;
+    mediaUrl: string | undefined;
     directPath: string;
     meta_hmac?: string;
     ts?: number;
     fbid?: number;
-    handle?: string;
-    /** server-generated thumbnail of a channel image or video, from the upload response's thumbnail_info */
     thumbnailDirectPath?: string;
-    /** base64 SHA-256 of the server-generated thumbnail */
     thumbnailSha256?: string;
 }>;
 export type MediaGenerationOptions = {
     logger?: ILogger;
     mediaTypeOverride?: MediaType;
     upload: WAMediaUploadFunction;
-    /** cache media so it does not have to be uploaded again */
     mediaCache?: CacheStore;
     mediaUploadTimeoutMs?: number;
-    options?: HttpRequestOptions;
-    backgroundColor?: string | number;
+    options?: RequestInit;
+    backgroundColor?: string;
     font?: number;
 };
 export type MessageContentGenerationOptions = MediaGenerationOptions & {
@@ -755,11 +423,6 @@ export type MessageContentGenerationOptions = MediaGenerationOptions & {
     jid?: string;
 };
 export type MessageGenerationOptions = MessageContentGenerationOptions & MessageGenerationOptionsFromContent;
-/**
- * Type of message upsert
- * 1. notify => notify the user, this message was just received
- * 2. append => append the message to the chat history, no notification required
- */
 export type MessageUpsertType = 'append' | 'notify';
 export type MessageUserReceipt = proto.IUserReceipt;
 export type WAMessageUpdate = {
@@ -781,3 +444,4 @@ export type MediaDecryptionKeyInfo = {
     macKey?: Uint8Array;
 };
 export type MinimalMessage = Pick<WAMessage, 'key' | 'messageTimestamp'>;
+//# sourceMappingURL=Message.d.ts.map

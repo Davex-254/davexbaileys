@@ -16,14 +16,16 @@ const compat = new FlatCompat({
 });
 
 export default defineConfig([globalIgnores([
+    "src/Tests/*",
     "**/lib",
     "**/coverage",
     "**/*.lock",
     "**/.eslintrc.json",
     "src/WABinary/index.ts",
     "**/WAProto",
-    "Example/example.ts",
+    "Example/Example.ts",
     "**/docs",
+    "**/proto-extract",
 ]),
 ...base,
 {

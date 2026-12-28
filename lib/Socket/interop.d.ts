@@ -159,7 +159,7 @@ export declare const makeInteropSocket: (config: SocketConfig) => {
     removeCoverPhoto: (id: string) => Promise<any>;
     sendArticleCard: (jid: string, card: import("..").ArticleCardOptions) => Promise<string | import("..").WAMessage | undefined>;
     sendMessageAck: (node: import("..").BinaryNode, errorCode?: number) => Promise<void>;
-    sendRetryRequest: (node: import("..").BinaryNode, forceIncludeKeys?: boolean) => Promise<void>;
+    sendRetryRequest: (node: import("..").BinaryNode, forceIncludeKeys?: boolean) => Promise<boolean>;
     rejectCall: (callId: string, callFrom: string) => Promise<void>;
     acceptCall: (callId: string, callFrom: string) => Promise<void>;
     terminateCall: (callId: string, callFrom: string) => Promise<void>;
@@ -448,10 +448,14 @@ export declare const makeInteropSocket: (config: SocketConfig) => {
         jid: string | undefined;
     }[]>;
     groupParticipantsUpdate: (jid: string, participants: string[], action: import("..").ParticipantAction) => Promise<{
+        content: import("..").BinaryNode;
+        phoneNumber?: string | undefined;
         status: string;
         jid: string | undefined;
-        content: import("..").BinaryNode;
     }[]>;
+    addMetaAIToGroup: (jid: string) => Promise<import("./groups").MetaAIGroupAddResult>;
+    removeMetaAIFromGroup: (jid: string) => Promise<import("./groups").MetaAIGroupRemoveResult>;
+    isMetaAIInGroup: (jid: string) => Promise<boolean>;
     groupUpdateDescription: (jid: string, description?: string) => Promise<void>;
     groupInviteCode: (jid: string) => Promise<string | undefined>;
     groupRevokeInvite: (jid: string) => Promise<string | undefined>;
@@ -494,6 +498,7 @@ export declare const makeInteropSocket: (config: SocketConfig) => {
     profilePictureUrl: (jid: string, type?: "preview" | "image", timeoutMs?: number) => Promise<string | undefined>;
     fetchBlocklist: () => Promise<(string | undefined)[]>;
     fetchStatus: (...jids: string[]) => Promise<import("..").USyncQueryResultList[] | undefined>;
+    fetchTextStatus: (...jids: string[]) => Promise<import("..").USyncQueryResultList[] | undefined>;
     fetchDisappearingDuration: (...jids: string[]) => Promise<import("..").USyncQueryResultList[] | undefined>;
     updateProfilePicture: (jid: string, content: import("..").WAMediaUpload, options?: import("..").ProfilePictureOptions) => Promise<void>;
     removeProfilePicture: (jid: string) => Promise<void>;

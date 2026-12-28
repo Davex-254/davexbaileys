@@ -1,4 +1,4 @@
-import type { proto } from 'protococktail';
+import type { proto } from '../../WAProto/index.js';
 import type { AccountSettings } from './Auth.js';
 import type { QuickReplyAction } from './Bussines.js';
 import type { BufferedEventData } from './Events.js';
@@ -6,15 +6,12 @@ import type { LabelActionBody } from './Label.js';
 import type { ChatLabelAssociationActionBody } from './LabelAssociation.js';
 import type { MessageLabelAssociationActionBody } from './LabelAssociation.js';
 import type { MinimalMessage, WAMessageKey } from './Message.js';
-/** privacy settings in WhatsApp Web */
 export type WAPrivacyValue = 'all' | 'contacts' | 'contact_blacklist' | 'none';
 export type WAPrivacyOnlineValue = 'all' | 'match_last_seen';
 export type WAPrivacyGroupAddValue = 'all' | 'contacts' | 'contact_blacklist';
 export type WAReadReceiptsValue = 'all' | 'none';
 export type WAPrivacyCallValue = 'all' | 'known';
 export type WAPrivacyMessagesValue = 'all' | 'contacts';
-/** set of statuses visible to other people; see updatePresence() in WhatsAppWeb.Send */
-/** Privacy categories that can be changed in one call with updatePrivacySettings (davexbaileys). */
 export type PrivacySettingsUpdate = {
     call?: WAPrivacyCallValue;
     status?: WAPrivacyValue;
@@ -38,7 +35,6 @@ export type BotListInfo = {
     personaId: string;
 };
 export type ChatMutation = {
-    operation?: proto.SyncdMutation.SyncdOperation;
     syncAction: proto.ISyncActionData;
     index: string[];
 };
@@ -50,32 +46,12 @@ export type WAPatchCreate = {
     operation: proto.SyncdMutation.SyncdOperation;
 };
 export type Chat = proto.IConversation & {
-    /** unix timestamp of when the last message was received in the chat */
     lastMessageRecvTimestamp?: number;
-    /**
-     * for groups: whether to share recent messages by default when adding members,
-     * synced through the `group_history_toggle` app state action
-     */
-    groupHistoryToggle?: boolean;
 };
 export type ChatUpdate = Partial<Chat & {
-    /**
-     * if specified in the update,
-     * the EV buffer will check if the condition gets fulfilled before applying the update
-     * Right now, used to determine when to release an app state sync event
-     *
-     * @returns true, if the update should be applied;
-     * false if it can be discarded;
-     * undefined if the condition is not yet fulfilled
-     * */
     conditional: (bufferedData: BufferedEventData) => boolean | undefined;
-    /** last update time */
     timestamp?: number;
 }>;
-/**
- * the last messages in a chat, sorted reverse-chronologically. That is, the latest message should be first in the chat
- * for MD modifications, the last message in the array (i.e. the earlist message) must be the last message recv in the chat
- * */
 export type LastMessageList = MinimalMessage[] | proto.SyncActionValue.ISyncActionMessageRange;
 export type ChatModification = {
     archive: boolean;
@@ -85,12 +61,10 @@ export type ChatModification = {
 } | {
     pin: boolean;
 } | {
-    /** mute for duration, or provide timestamp of mute to remove*/
     mute: number | null;
 } | {
     clear: boolean;
     lastMessages: LastMessageList;
-    /** false keeps starred messages; default true clears them too (davexbaileys) */
     deleteStarred?: boolean;
 } | {
     deleteForMe: {
@@ -117,10 +91,6 @@ export type ChatModification = {
 } | {
     disableLinkPreviews: proto.SyncActionValue.IPrivacySettingDisableLinkPreviewsAction;
 } | {
-    chatAssignment: {
-        agentId: string;
-    };
-} | {
     addLabel: LabelActionBody;
 } | {
     addChatLabel: ChatLabelAssociationActionBody;
@@ -132,19 +102,14 @@ export type ChatModification = {
     removeMessageLabel: MessageLabelAssociationActionBody;
 } | {
     quickReply: QuickReplyAction;
-}
-/** group only: share recent messages by default when adding members (`group_history_toggle`) */
- | {
-    groupHistoryToggle: boolean;
 };
 export type InitialReceivedChatsState = {
     [jid: string]: {
-        /** the last message received from the other party */
         lastMsgRecvTimestamp?: number;
-        /** the absolute last message in the chat */
         lastMsgTimestamp: number;
     };
 };
 export type InitialAppStateSyncOptions = {
     accountSettings: AccountSettings;
 };
+//# sourceMappingURL=Chat.d.ts.map

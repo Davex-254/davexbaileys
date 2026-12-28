@@ -1,4 +1,4 @@
-import type { proto } from 'protococktail';
+import type { proto } from '../../WAProto/index.js';
 export type DayOfWeekBussines = 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat';
 export type HoursDay = {
     day: DayOfWeekBussines;
@@ -22,3 +22,4 @@ export type UpdateBussinesProfileProps = {
 export type QuickReplyAction = proto.SyncActionValue.IQuickReplyAction & {
     timestamp?: string;
 };
+//# sourceMappingURL=Bussines.d.ts.map

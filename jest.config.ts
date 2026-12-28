@@ -4,7 +4,7 @@ import type { Config } from 'jest'
 const config: Config = {
 	preset: 'ts-jest/presets/default-esm',
 	testEnvironment: 'node',
-	roots: ['<rootDir>/src'],
+	roots: ['<rootDir>/src', '<rootDir>/WAProto'],
 	testMatch: ['<rootDir>/src/**/*.test.ts'],
 	extensionsToTreatAsEsm: ['.ts'],
 	moduleNameMapper: {
@@ -36,7 +36,7 @@ const config: Config = {
 		],
 	},
 	transformIgnorePatterns: [
-		'node_modules/(?!(protococktail|long|@types/long|baileys-core)/)',
+		'node_modules/(?!(protobufjs|long|@protobufjs|@types/long|whatsapp-rust-bridge)/)',
 	],
 }
 

@@ -1,4 +1,3 @@
-import './legacy-crypto.js';
 import { SenderChainKey } from './sender-chain-key.js';
 import { SenderMessageKey } from './sender-message-key.js';
 interface SenderChainKeyStructure {
@@ -37,3 +36,4 @@ export declare class SenderKeyState {
     getStructure(): SenderKeyStateStructure;
 }
 export {};
+//# sourceMappingURL=sender-key-state.d.ts.map
