@@ -1,4 +1,4 @@
-# davexbaileys 2.7.0 — official base + Davex features
+# davexbaileys 2.7.1 — official base + Davex features
 
 Base: official `@whiskeysockets/baileys` 7.3.1 (lib + WAProto), exact official
 send/receive/decrypt/crypto/session. Davex code is additive layers only:

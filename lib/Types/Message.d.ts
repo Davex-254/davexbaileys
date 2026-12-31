@@ -334,6 +334,18 @@ export type AnyRegularMessageContent = (({
 } | ({
     poll: PollMessageOptions;
 } & Mentionable & Contextable & Editable) | ({
+    /**
+     * Text with Markdown links, e.g. `Visit [Dave](https://example.com)`,
+     * sent through the AI rich-response renderer so the label renders
+     * as blue clickable text. Client-gated; phone-test before relying on it.
+     */
+    linkedText: string;
+} & Contextable) | ({
+    markdownTable: string;
+    markdownTableOptions?: {
+        title?: string;
+    };
+} & Contextable) | ({
     album: AlbumMessageOptions;
 } & Contextable & Mentionable) | {
     contacts: {
