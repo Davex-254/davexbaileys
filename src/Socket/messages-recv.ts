@@ -242,9 +242,14 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
         }
 
         // In a LID-addressed group the stub's participant is the owner's LID,
-        // but the phone holds its own message under the phone-number JID, so a
-        // placeholder resend naming the LID participant is never answered and
-        // the owner's group command stays a stub forever. Ask with the PN.
+        // but the phone may hold its own message under the phone-number JID
+        // (or the reverse after LID migration): a placeholder resend naming
+        // only one participant form can go unanswered forever and the
+        // owner's group command stays a stub while other numbers reply.
+        // Ask with the PN form first, then — if the phone does not answer —
+        // ask again naming the original stanza participant (see
+        // requestPlaceholderResend). Both forms get asked; neither is
+        // assumed to be the one the phone matches on.
         const placeholderParticipant = (msg: WAMessage): string | undefined => {
                 if (!msg.key.fromMe || !msg.key.remoteJid?.endsWith('@g.us')) {
                         return msg.key.participant
@@ -254,6 +259,36 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                         jid => typeof jid === 'string' && jid.endsWith('@s.whatsapp.net')
                 )
                 return pn ? pn.split(':')[0].split('@')[0] + '@s.whatsapp.net' : msg.key.participant
+        }
+
+        // The other participant form for an own group stub: the original
+        // stanza participant when the ask was rewritten to PN, else the
+        // own LID/PN counterpart. Undefined when there is no second form.
+        const alternatePlaceholderParticipant = (
+                messageKey: WAMessageKey,
+                msgData?: Partial<WAMessage>
+        ): string | undefined => {
+                if (!messageKey.fromMe || !messageKey.remoteJid?.endsWith('@g.us')) {
+                        return undefined
+                }
+
+                const asked = String(messageKey.participant || '').split(':')[0]
+                const original = String(msgData?.key?.participant || '').split(':')[0]
+                if (original && original !== asked) {
+                        return original
+                }
+
+                const me = authState.creds.me
+                if (asked.endsWith('@s.whatsapp.net') && me?.lid) {
+                        const lid = String(me.lid).split(':')[0]
+                        return lid.endsWith('@lid') ? lid : lid.replace(/\D/g, '') + '@lid'
+                }
+
+                if (asked.endsWith('@lid') && me?.id) {
+                        return String(me.id).split(':')[0].split('@')[0] + '@s.whatsapp.net'
+                }
+
+                return undefined
         }
 
         const requestPlaceholderResend = async (
@@ -278,23 +313,53 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                         return 'RESOLVED'
                 }
 
-                const pdoMessage = {
-                        placeholderMessageResendRequest: [
-                                {
-                                        messageKey
+                const sendAsk = (key: WAMessageKey) =>
+                        sendPeerDataOperationMessage({
+                                placeholderMessageResendRequest: [{ messageKey: key }],
+                                peerDataOperationRequestType:
+                                        proto.Message.PeerDataOperationRequestType.PLACEHOLDER_MESSAGE_RESEND
+                        })
+
+                // No phone response in 8s: for an own group stub, re-ask
+                // naming the alternate participant form before giving up —
+                // the phone matches the request against its stored message
+                // key, and PN-vs-LID participant is exactly where that
+                // match silently fails. The cache entry stays until the
+                // alternate ask also times out, so a late response to
+                // either ask still resolves the stub.
+                const alternate = alternatePlaceholderParticipant(messageKey, msgData)
+                const scheduleTimeout = (alternateTried: boolean) => {
+                        const timer = setTimeout(async () => {
+                                if (!(await placeholderResendCache.get(messageKey?.id!))) {
+                                        return
                                 }
-                        ],
-                        peerDataOperationRequestType: proto.Message.PeerDataOperationRequestType.PLACEHOLDER_MESSAGE_RESEND
+
+                                if (alternate && !alternateTried) {
+                                        logger.info(
+                                                { msgId: messageKey.id },
+                                                'placeholder resend unanswered — re-asking with alternate participant form'
+                                        )
+                                        try {
+                                                await sendAsk({ ...messageKey, participant: alternate })
+                                        } catch (err) {
+                                                logger.warn({ err, msgId: messageKey.id }, 'alternate placeholder resend failed')
+                                        }
+
+                                        scheduleTimeout(true)
+                                        return
+                                }
+
+                                logger.info(
+                                        { msgId: messageKey.id },
+                                        'PDO message without response after 8 seconds. Phone possibly offline'
+                                )
+                                await placeholderResendCache.del(messageKey?.id!)
+                        }, 8_000)
+                        ;(timer as { unref?: () => void }).unref?.()
                 }
 
-                setTimeout(async () => {
-                        if (await placeholderResendCache.get(messageKey?.id!)) {
-                                logger.debug({ messageKey }, 'PDO message without response after 8 seconds. Phone possibly offline')
-                                await placeholderResendCache.del(messageKey?.id!)
-                        }
-                }, 8_000)
-
-                return sendPeerDataOperationMessage(pdoMessage)
+                scheduleTimeout(false)
+                return sendAsk(messageKey)
         }
 
         type MexGqlData = Record<string, unknown>
