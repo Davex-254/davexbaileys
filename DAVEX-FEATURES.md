@@ -1,4 +1,4 @@
-# davexbaileys 2.7.1 — official base + Davex features
+# davexbaileys 2.7.4 — official base + Davex features
 
 Base: official `@whiskeysockets/baileys` 7.3.1 (lib + WAProto), exact official
 send/receive/decrypt/crypto/session. Davex code is additive layers only:
@@ -18,6 +18,7 @@ wrapping the official socket, plus fork-only modules.
 - Chat themes/wallpapers: CHAT_THEMES, setChatTheme(+Color)/clearChatTheme, setChatWallpaper, group/direct wallpaper + color scheme, fetchWallpapers (returns configured catalogue; fork had no catalogue protocol)
 - Payments: request/send/decline/cancel payment, payment invite, getOrderDetails; Reporting: reportSpam/Target/Contact/Group/Status/Newsletter/ChannelStatus/Event/reportAndBlock, SPAM_FLOWS
 - Interop integrators, presence/text-status fetch, privacy/status distribution, chat archive/clear/delete/pin/mute/markRead, call accept/reject/terminate, peer messages, status mention, pin/unpin/delete message
+- Status reactions (emoji/text): pre-rebuild sender-key broadcast to status@broadcast + statusJidList (v2.7.4; official pairwise fanout never attached live)
 - SQLite auth: official useSqliteAuthState + useSQLiteAuthState alias (bot keeps its own SQLite layer)
 
 ## Already official / bot-layer (not re-ported)
