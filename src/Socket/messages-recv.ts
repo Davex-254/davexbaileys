@@ -291,6 +291,10 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                 return undefined
         }
 
+        // Once per message id per socket (official requestedPlaceholderResends):
+        // a redelivered stub must not ask the phone again.
+        const requestedPlaceholderResends = new Set<string>()
+
         const requestPlaceholderResend = async (
                 messageKey: WAMessageKey,
                 msgData?: Partial<WAMessage>
@@ -298,68 +302,47 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                 if (!authState.creds.me?.id) {
                         throw new Boom('Not authenticated')
                 }
-
-                if (await placeholderResendCache.get(messageKey?.id!)) {
+                if (!messageKey.id || requestedPlaceholderResends.has(messageKey.id)) {
+                        return
+                }
+                if (await placeholderResendCache.get(messageKey.id)) {
                         logger.debug({ messageKey }, 'already requested resend')
                         return
                 } else {
-                        await placeholderResendCache.set(messageKey?.id!, msgData || true)
+                        await placeholderResendCache.set(messageKey.id, msgData || true)
                 }
-
                 await delay(2000)
-
-                if (!(await placeholderResendCache.get(messageKey?.id!))) {
+                if (!(await placeholderResendCache.get(messageKey.id))) {
                         logger.debug({ messageKey }, 'message received while resend requested')
                         return 'RESOLVED'
                 }
-
-                const sendAsk = (key: WAMessageKey) =>
-                        sendPeerDataOperationMessage({
-                                placeholderMessageResendRequest: [{ messageKey: key }],
-                                peerDataOperationRequestType:
-                                        proto.Message.PeerDataOperationRequestType.PLACEHOLDER_MESSAGE_RESEND
-                        })
-
-                // No phone response in 8s: for an own group stub, re-ask
-                // naming the alternate participant form before giving up —
-                // the phone matches the request against its stored message
-                // key, and PN-vs-LID participant is exactly where that
-                // match silently fails. The cache entry stays until the
-                // alternate ask also times out, so a late response to
-                // either ask still resolves the stub.
-                const alternate = alternatePlaceholderParticipant(messageKey, msgData)
-                const scheduleTimeout = (alternateTried: boolean) => {
-                        const timer = setTimeout(async () => {
-                                if (!(await placeholderResendCache.get(messageKey?.id!))) {
-                                        return
-                                }
-
-                                if (alternate && !alternateTried) {
-                                        logger.info(
-                                                { msgId: messageKey.id },
-                                                'placeholder resend unanswered — re-asking with alternate participant form'
-                                        )
-                                        try {
-                                                await sendAsk({ ...messageKey, participant: alternate })
-                                        } catch (err) {
-                                                logger.warn({ err, msgId: messageKey.id }, 'alternate placeholder resend failed')
-                                        }
-
-                                        scheduleTimeout(true)
-                                        return
-                                }
-
-                                logger.info(
-                                        { msgId: messageKey.id },
-                                        'PDO message without response after 8 seconds. Phone possibly offline'
-                                )
-                                await placeholderResendCache.del(messageKey?.id!)
-                        }, 8_000)
-                        ;(timer as { unref?: () => void }).unref?.()
+                // Official Baileys / WA Web key shape: author by user, never
+                // by device, and NO participant on our own messages. Naming
+                // a PN or LID participant on a fromMe key is not a shape the
+                // phone matches — those asks failed/went unanswered.
+                const phoneKey: WAMessageKey = {
+                        remoteJid: messageKey.remoteJid,
+                        fromMe: messageKey.fromMe,
+                        id: messageKey.id,
+                        participant: messageKey.participant
                 }
-
-                scheduleTimeout(false)
-                return sendAsk(messageKey)
+                cleanMessage({ key: phoneKey } as WAMessage, authState.creds.me.id, authState.creds.me.lid || '')
+                if (phoneKey.fromMe || !phoneKey.participant) {
+                        delete phoneKey.participant
+                }
+                const timer = setTimeout(async () => {
+                        if (await placeholderResendCache.get(messageKey.id!)) {
+                                logger.info({ msgId: messageKey.id }, 'PDO message without response after 8 seconds. Phone possibly offline')
+                                await placeholderResendCache.del(messageKey.id!)
+                        }
+                }, 8_000)
+                ;(timer as { unref?: () => void }).unref?.()
+                const requestId = await sendPeerDataOperationMessage({
+                        placeholderMessageResendRequest: [{ messageKey: phoneKey }],
+                        peerDataOperationRequestType: proto.Message.PeerDataOperationRequestType.PLACEHOLDER_MESSAGE_RESEND
+                })
+                requestedPlaceholderResends.add(messageKey.id)
+                return requestId
         }
 
         type MexGqlData = Record<string, unknown>
@@ -1847,7 +1830,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                                                         participant: msg.participant,
                                                         verifiedBizName: msg.verifiedBizName
                                                 }
-                                                requestPlaceholderResend(cleanKey, msgData)
+                                                if (!msg.key.fromMe) requestPlaceholderResend(cleanKey, msgData)
                                                         .then(requestId => {
                                                                 if (requestId && requestId !== 'RESOLVED') {
                                                                         logger.debug({ msgId: msg.key.id, requestId }, 'requested placeholder resend for unavailable message')
@@ -1904,7 +1887,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                                                                 participant: msg.participant,
                                                                 verifiedBizName: msg.verifiedBizName
                                                         }
-                                                        requestPlaceholderResend(cleanKey, msgData)
+                                                        if (!msg.key.fromMe) requestPlaceholderResend(cleanKey, msgData)
                                                                 .then(requestId => {
                                                                         if (requestId && requestId !== 'RESOLVED') {
                                                                                 logger.debug({ msgId: msg.key.id, requestId }, 'requested placeholder resend for undecryptable fromMe message')

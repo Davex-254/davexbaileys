@@ -298,13 +298,39 @@ export const decryptMessageNode = (
 						const e2eType = tag === 'plaintext' ? 'plaintext' : attrs.type
 
 						switch (e2eType) {
-							case 'skmsg':
-								msgBuffer = await repository.decryptGroupMessage({
-									group: sender,
-									authorJid: author,
-									msg: content
-								})
+							case 'skmsg': {
+								// Direct decrypt, no placeholder resend: the
+								// sender key may be stored under the author's
+								// other identity (PN vs LID — own group
+								// messages broke exactly here after the own
+								// LID healed, while other numbers decrypted).
+								// Try the stanza author, then the envelope
+								// alternate and the mapped counterpart.
+								const { senderAlt } = extractAddressingContext(stanza)
+								const candidates = [author, senderAlt]
+								try {
+									const mapped = isLidUser(author)
+										? await repository.lidMapping.getPNForLID(author)
+										: await repository.lidMapping.getLIDForPN(author)
+									if (mapped) candidates.push(mapped)
+								} catch {}
+								let lastErr: any
+								for (const authorJid of [...new Set(candidates.filter(Boolean) as string[])]) {
+									try {
+										msgBuffer = await repository.decryptGroupMessage({
+											group: sender,
+											authorJid,
+											msg: content
+										})
+										lastErr = undefined
+										break
+									} catch (err) {
+										lastErr = err
+									}
+								}
+								if (lastErr) throw lastErr
 								break
+							}
 							case 'pkmsg':
 							case 'msg':
 								msgBuffer = await repository.decryptMessage({
@@ -330,6 +356,13 @@ export const decryptMessageNode = (
 									authorJid: author,
 									item: msg.senderKeyDistributionMessage
 								})
+							const { senderAlt: skdmAlt } = extractAddressingContext(stanza)
+							if (skdmAlt && skdmAlt !== author) {
+								await repository.processSenderKeyDistributionMessage({
+									authorJid: skdmAlt,
+									item: msg.senderKeyDistributionMessage
+								}).catch(() => {})
+							}
 							} catch (err) {
 								logger.error({ key: fullMessage.key, err }, 'failed to process sender key distribution message')
 							}
