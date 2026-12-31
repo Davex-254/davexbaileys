@@ -164,7 +164,15 @@ export function decodeMessageNode(stanza: BinaryNode, meId: string, meLid: strin
 			throw new Boom('No participant in group message')
 		}
 
-		if (isMe(participant) || isMeLid(participant)) {
+		// participantAlt carries the sender PN in lid mode: when creds.me.lid
+		// is missing/stale the participant LID alone never matches, and the
+		// owner's own group message decoded as a stranger (fromMe=false),
+		// so it was retry-receipted/silenced instead of executed.
+		if (
+			isMe(participant) ||
+			isMeLid(participant) ||
+			(addressingContext.senderAlt && isMe(addressingContext.senderAlt))
+		) {
 			fromMe = true
 		}
 

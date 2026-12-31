@@ -241,6 +241,21 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                 return ts > 0 && unixTimestampSeconds() - ts > PLACEHOLDER_MAX_AGE_SECONDS
         }
 
+        // In a LID-addressed group the stub's participant is the owner's LID,
+        // but the phone holds its own message under the phone-number JID, so a
+        // placeholder resend naming the LID participant is never answered and
+        // the owner's group command stays a stub forever. Ask with the PN.
+        const placeholderParticipant = (msg: WAMessage): string | undefined => {
+                if (!msg.key.fromMe || !msg.key.remoteJid?.endsWith('@g.us')) {
+                        return msg.key.participant
+                }
+
+                const pn = [msg.key.participantAlt, authState.creds.me?.id].find(
+                        jid => typeof jid === 'string' && jid.endsWith('@s.whatsapp.net')
+                )
+                return pn ? pn.split(':')[0].split('@')[0] + '@s.whatsapp.net' : msg.key.participant
+        }
+
         const requestPlaceholderResend = async (
                 messageKey: WAMessageKey,
                 msgData?: Partial<WAMessage>
@@ -1732,34 +1747,33 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                                 }
 
                                 if (msg.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT && msg.category !== 'peer') {
-                                        if (msg?.messageStubParameters?.[0] === MISSING_KEYS_ERROR_TEXT) {
+                                        if (msg?.messageStubParameters?.[0] === MISSING_KEYS_ERROR_TEXT && !msg.key.fromMe) {
                                                 acked = true
                                                 return sendMessageAck(node, NACK_REASONS.ParsingError)
                                         }
 
                                         if (msg.messageStubParameters?.[0] === NO_MESSAGE_FOUND_ERROR_TEXT) {
                                                 const unavailableType = getBinaryNodeChild(node, 'unavailable')?.attrs?.type
-                                                if (isExcludedPlaceholderNode(node)) {
+                                                if (isExcludedPlaceholderNode(node) || isPlaceholderTooOld(msg.messageTimestamp)) {
                                                         logger.debug(
                                                                 { msgId: msg.key.id, unavailableType },
-                                                                'skipping placeholder resend for excluded unavailable type'
+                                                                'skipping placeholder resend for excluded or old unavailable message'
                                                         )
                                                         acked = true
-                                                        return sendMessageAck(node)
-                                                }
+                                                        // Own stub still emits below; returning
+                                                        // swallowed the owner's message whole.
+                                                        if (!msg.key.fromMe) {
+                                                                return sendMessageAck(node)
+                                                        }
 
-                                                if (isPlaceholderTooOld(msg.messageTimestamp)) {
-                                                        const messageAge = unixTimestampSeconds() - toNumber(msg.messageTimestamp)
-                                                        logger.debug({ msgId: msg.key.id, messageAge }, 'skipping placeholder resend for old message')
-                                                        acked = true
-                                                        return sendMessageAck(node)
-                                                }
+                                                        await sendMessageAck(node)
+                                                } else {
 
                                                 const cleanKey: proto.IMessageKey = {
                                                         remoteJid: msg.key.remoteJid,
                                                         fromMe: msg.key.fromMe,
                                                         id: msg.key.id,
-                                                        participant: msg.key.participant
+                                                        participant: placeholderParticipant(msg)
                                                 }
                                                 const msgData: Partial<WAMessage> = {
                                                         key: msg.key,
@@ -1785,6 +1799,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                                                         })
                                                 acked = true
                                                 await sendMessageAck(node)
+                                                }
                                         } else {
                                                 // A retry receipt only makes sense for a message from SOMEONE ELSE.
                                                 // An undecryptable `fromMe` message is the echo of our own account
@@ -1804,15 +1819,18 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                                                                         { msgId: msg.key.id },
                                                                         'skipping placeholder resend for excluded or old own message'
                                                                 )
+                                                                // Still emit the stub below: acking and
+                                                                // returning here swallowed the owner's
+                                                                // message whole — no stub, no execution.
                                                                 acked = true
-                                                                return sendMessageAck(node)
-                                                        }
+                                                                await sendMessageAck(node)
+                                                        } else {
 
                                                         const cleanKey: proto.IMessageKey = {
                                                                 remoteJid: msg.key.remoteJid,
                                                                 fromMe: msg.key.fromMe,
                                                                 id: msg.key.id,
-                                                                participant: msg.key.participant
+                                                                participant: placeholderParticipant(msg)
                                                         }
                                                         const msgData: Partial<WAMessage> = {
                                                                 key: msg.key,
@@ -1830,10 +1848,18 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                                                                 .catch(err => {
                                                                         logger.warn({ err, msgId: msg.key.id }, 'failed to request placeholder resend for undecryptable fromMe message')
                                                                 })
+                                                        }
+                                                        // Emit the stub (fall through to upsertMessage):
+                                                        // returning here meant the consumer never saw
+                                                        // the owner's stub, so it could neither log it
+                                                        // nor ask the phone itself, and the resent
+                                                        // content had no stub to replace — own group
+                                                        // commands neither stubbed nor executed.
                                                         acked = true
-                                                        return sendMessageAck(node)
-                                                }
-
+                                                        await sendMessageAck(node)
+                                                } else {
+                                                // Retry receipts are only for someone else's
+                                                // message — never for our own (see above).
                                                 if (isJidStatusBroadcast(msg.key.remoteJid!)) {
                                                         const messageAge = unixTimestampSeconds() - toNumber(msg.messageTimestamp)
                                                         if (messageAge > STATUS_EXPIRY_SECONDS) {
@@ -1894,6 +1920,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                                                                 await sendMessageAck(node)
                                                         }
                                                 })
+                                                }
                                         }
                                 } else {
                                         if (messageRetryManager && msg.key.id) {
