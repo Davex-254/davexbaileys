@@ -17,6 +17,7 @@ export declare const buildNativeFlowButton: (button: NativeFlowButton) => proto.
 /** Builds an `interactiveMessage` the way WA Web expects to render it */
 export declare const buildInteractiveMessage: (options: InteractiveMessageOptions, prepareMedia: InteractiveMediaPreparer, logger?: ILogger) => Promise<proto.Message.IInteractiveMessage>;
 export declare const patchInteractiveMessageForDevice: (message: proto.IMessage, recipientJid: string) => proto.IMessage;
+export declare const patchInteractiveMessageForGroup: (message: proto.IMessage) => proto.IMessage;
 /**
  * Builds the message content for `interactive`.
  *
