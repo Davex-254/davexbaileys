@@ -1,3 +1,4 @@
+import { Boom } from '@hapi/boom';
 import type { SocketConfig, WAMediaUpload } from '../Types/index.js';
 import type { NewsletterMetadata, NewsletterUpdate } from '../Types/index.js';
 export declare const makeNewsletterSocket: (config: SocketConfig) => {
@@ -24,8 +25,8 @@ export declare const makeNewsletterSocket: (config: SocketConfig) => {
     newsletterChangeOwner: (jid: string, newOwnerJid: string) => Promise<void>;
     newsletterDemote: (jid: string, userJid: string) => Promise<void>;
     newsletterDelete: (jid: string) => Promise<void>;
-    groupMetadata: (jid: string) => Promise<import("..").GroupMetadata>;
-    groupCreate: (subject: string, participants: string[]) => Promise<import("..").GroupMetadata>;
+    groupMetadata: (jid: string) => Promise<import("../index.js").GroupMetadata>;
+    groupCreate: (subject: string, participants: string[], options?: import("../index.js").GroupCreateOptions) => Promise<import("../index.js").GroupMetadata>;
     groupLeave: (id: string) => Promise<void>;
     groupUpdateSubject: (jid: string, subject: string) => Promise<void>;
     groupRequestParticipantsList: (jid: string) => Promise<{
@@ -35,96 +36,103 @@ export declare const makeNewsletterSocket: (config: SocketConfig) => {
         status: string;
         jid: string | undefined;
     }[]>;
-    groupParticipantsUpdate: (jid: string, participants: string[], action: import("..").ParticipantAction) => Promise<{
-        content: import("..").BinaryNode;
+    groupParticipantsUpdate: (jid: string, participants: string[], action: import("../index.js").ParticipantAction) => Promise<{
+        content: import("../index.js").BinaryNode;
         phoneNumber?: string | undefined;
         status: string;
         jid: string | undefined;
     }[]>;
-    addMetaAIToGroup: (jid: string) => Promise<import("./groups").MetaAIGroupAddResult>;
-    removeMetaAIFromGroup: (jid: string) => Promise<import("./groups").MetaAIGroupRemoveResult>;
-    isMetaAIInGroup: (jid: string) => Promise<boolean>;
     groupUpdateDescription: (jid: string, description?: string) => Promise<void>;
     groupInviteCode: (jid: string) => Promise<string | undefined>;
     groupRevokeInvite: (jid: string) => Promise<string | undefined>;
     groupAcceptInvite: (code: string) => Promise<string | undefined>;
     groupRevokeInviteV4: (groupJid: string, invitedJid: string) => Promise<boolean>;
-    groupAcceptInviteV4: (key: string | import("..").WAMessageKey, inviteMessage: import("..").proto.Message.IGroupInviteMessage) => Promise<any>;
-    groupGetInviteInfo: (code: string) => Promise<import("..").GroupMetadata>;
+    groupAcceptInviteV4: (key: string | import("../index.js").WAMessageKey, inviteMessage: import("protococktail").proto.Message.IGroupInviteMessage) => Promise<any>;
+    groupGetInviteInfo: (code: string) => Promise<import("../index.js").GroupMetadata>;
     groupToggleEphemeral: (jid: string, ephemeralExpiration: number) => Promise<void>;
     groupSettingUpdate: (jid: string, setting: "announcement" | "not_announcement" | "locked" | "unlocked") => Promise<void>;
     groupMemberAddMode: (jid: string, mode: "admin_add" | "all_member_add") => Promise<void>;
+    groupAllowAdminReports: (jid: string, allow: boolean) => Promise<void>;
+    groupFetchAdminReports: (jid: string) => Promise<import("../index.js").GroupAdminReport[]>;
+    groupReportMessageToAdmins: (jid: string, messageId: string) => Promise<void>;
+    groupMemberShareHistoryMode: (jid: string, mode: "admin_share" | "all_member_share") => Promise<void>;
     groupJoinApprovalMode: (jid: string, mode: "on" | "off") => Promise<void>;
     groupFetchAllParticipating: () => Promise<{
-        [_: string]: import("..").GroupMetadata;
+        [_: string]: import("../index.js").GroupMetadata;
     }>;
     serverProps: {
         privacyTokenOn1to1: boolean;
         profilePicPrivacyToken: boolean;
         lidTrustedTokenIssueToLid: boolean;
     };
+    messageSecretStore: import("../index.js").MessageSecretStore;
     createCallLink: (type: "audio" | "video", event?: {
         startTime: number;
     }, timeoutMs?: number) => Promise<string | undefined>;
-    getBotListV2: () => Promise<import("..").BotListInfo[]>;
-    messageMutex: {
-        mutex<T>(code: () => Promise<T> | T): Promise<T>;
-    };
-    receiptMutex: {
-        mutex<T>(code: () => Promise<T> | T): Promise<T>;
-    };
-    appStatePatchMutex: {
-        mutex<T>(code: () => Promise<T> | T): Promise<T>;
-    };
+    getBotListV2: () => Promise<import("../index.js").BotListInfo[]>;
+    messageMutex: import("../Utils/make-mutex.js").KeyedMutex;
+    receiptMutex: import("../Utils/make-mutex.js").KeyedMutex;
+    appStatePatchMutex: import("../Utils/make-mutex.js").KeyedMutex;
     notificationMutex: {
         mutex<T>(code: () => Promise<T> | T): Promise<T>;
     };
     fetchPrivacySettings: (force?: boolean) => Promise<{
         [_: string]: string;
     }>;
-    upsertMessage: (msg: import("..").WAMessage, type: import("..").MessageUpsertType) => Promise<void>;
-    appPatch: (patchCreate: import("..").WAPatchCreate) => Promise<void>;
-    sendPresenceUpdate: (type: import("..").WAPresence, toJid?: string) => Promise<void>;
+    upsertMessage: (msg: import("../index.js").WAMessage, type: import("../index.js").MessageUpsertType) => Promise<void>;
+    appPatch: (patchCreate: import("../index.js").WAPatchCreate) => Promise<void>;
+    sendPresenceUpdate: (type: import("../index.js").WAPresence, toJid?: string) => Promise<void>;
     presenceSubscribe: (toJid: string) => Promise<void>;
     profilePictureUrl: (jid: string, type?: "preview" | "image", timeoutMs?: number) => Promise<string | undefined>;
     fetchBlocklist: () => Promise<(string | undefined)[]>;
-    fetchStatus: (...jids: string[]) => Promise<import("..").USyncQueryResultList[] | undefined>;
-    fetchTextStatus: (...jids: string[]) => Promise<import("..").USyncQueryResultList[] | undefined>;
-    fetchDisappearingDuration: (...jids: string[]) => Promise<import("..").USyncQueryResultList[] | undefined>;
-    updateProfilePicture: (jid: string, content: WAMediaUpload, options?: import("..").ProfilePictureOptions) => Promise<void>;
+    fetchStatus: (...jids: string[]) => Promise<import("../index.js").USyncQueryResultList[] | undefined>;
+    fetchDisappearingDuration: (...jids: string[]) => Promise<import("../index.js").USyncQueryResultList[] | undefined>;
+    updateProfilePicture: (jid: string, content: WAMediaUpload, dimensions?: {
+        width: number;
+        height: number;
+    }) => Promise<void>;
     removeProfilePicture: (jid: string) => Promise<void>;
     updateProfileStatus: (status: string) => Promise<void>;
     updateProfileName: (name: string) => Promise<void>;
+    getUsername: () => Promise<import("../index.js").UsernameInfo>;
+    setUsername: (username: string) => Promise<void>;
+    removeUsername: () => Promise<void>;
+    checkUsernameAvailability: (username: string) => Promise<import("../index.js").UsernameAvailability>;
+    setUsernameKey: (key: string) => Promise<void>;
+    removeUsernameKey: () => Promise<void>;
+    resolveUsername: (username: string, { key }?: {
+        key?: string;
+    }) => Promise<import("../index.js").ResolvedUsername>;
+    fetchUsernames: (...jids: string[]) => Promise<{
+        id: string;
+        username: string | null;
+    }[]>;
+    learnUsernames: (updates: import("../index.js").UsernameUpdate[]) => void;
+    applySyncedOwnUsername: (username: string | null) => Promise<void>;
     updateBlockStatus: (jid: string, action: "block" | "unblock") => Promise<void>;
-    reportInteropSpam: (jid: string, spamFlow?: string) => Promise<void>;
     updateDisableLinkPreviewsPrivacy: (isPreviewsDisabled: boolean) => Promise<void>;
-    updateCallPrivacy: (value: import("..").WAPrivacyCallValue) => Promise<void>;
-    updateMessagesPrivacy: (value: import("..").WAPrivacyMessagesValue) => Promise<void>;
-    updateLastSeenPrivacy: (value: import("..").WAPrivacyValue) => Promise<void>;
-    updateOnlinePrivacy: (value: import("..").WAPrivacyOnlineValue) => Promise<void>;
-    updateProfilePicturePrivacy: (value: import("..").WAPrivacyValue) => Promise<void>;
-    updateStatusPrivacy: (value: import("..").WAPrivacyValue) => Promise<void>;
-    updateReadReceiptsPrivacy: (value: import("..").WAReadReceiptsValue) => Promise<void>;
-    updateGroupsAddPrivacy: (value: import("..").WAPrivacyGroupAddValue) => Promise<void>;
-    updatePrivacySettings: (settings: import("..").PrivacySettingsUpdate) => Promise<void>;
-    updateStatusDistributionMode: (mode: import("..").proto.SyncActionValue.StatusPrivacyAction.StatusDistributionMode, userJids?: string[]) => Promise<void>;
+    updateCallPrivacy: (value: import("../index.js").WAPrivacyCallValue) => Promise<void>;
+    updateMessagesPrivacy: (value: import("../index.js").WAPrivacyMessagesValue) => Promise<void>;
+    updateLastSeenPrivacy: (value: import("../index.js").WAPrivacyValue) => Promise<void>;
+    updateOnlinePrivacy: (value: import("../index.js").WAPrivacyOnlineValue) => Promise<void>;
+    updateProfilePicturePrivacy: (value: import("../index.js").WAPrivacyValue) => Promise<void>;
+    updateStatusPrivacy: (value: import("../index.js").WAPrivacyValue) => Promise<void>;
+    updateReadReceiptsPrivacy: (value: import("../index.js").WAReadReceiptsValue) => Promise<void>;
+    updateGroupsAddPrivacy: (value: import("../index.js").WAPrivacyGroupAddValue) => Promise<void>;
     updateDefaultDisappearingMode: (duration: number) => Promise<void>;
-    getBusinessProfile: (jid: string) => Promise<import("..").WABusinessProfile | void>;
+    getBusinessProfile: (jid: string) => Promise<import("../index.js").WABusinessProfile | void>;
     resyncAppState: (collections: readonly ("critical_unblock_low" | "regular_high" | "regular_low" | "critical_block" | "regular")[], isInitialSync: boolean) => Promise<void>;
-    chatModify: (mod: import("..").ChatModification, jid: string) => Promise<void>;
-    archiveChat: (jid: string, archive: boolean, lastMessages: any[]) => Promise<void>;
-    clearChat: (jid: string, lastMessages: any[], options?: {
-        deleteStarred?: boolean;
-    }) => Promise<void>;
-    deleteMessageForMe: (jid: string, key: import("..").WAMessageKey, timestamp: number, deleteMedia?: boolean) => Promise<void>;
-    deleteChat: (jid: string, lastMessages: any[]) => Promise<void>;
-    pinChat: (jid: string, pin: boolean) => Promise<void>;
-    muteChat: (jid: string, mute: number | null) => Promise<void>;
-    markChatRead: (jid: string, markRead: boolean, lastMessages: any[]) => Promise<void>;
+    chatModify: (mod: import("../index.js").ChatModification, jid: string) => Promise<void>;
     cleanDirtyBits: (type: "account_sync" | "groups", fromTimestamp?: number | string) => Promise<void>;
-    addOrEditContact: (jid: string, contact: import("..").proto.SyncActionValue.IContactAction) => Promise<void>;
+    addOrEditContact: (jid: string, contact: import("protococktail").proto.SyncActionValue.IContactAction) => Promise<void>;
     removeContact: (jid: string) => Promise<void>;
-    addLabel: (jid: string, labels: import("../Types/Label").LabelActionBody) => Promise<void>;
+    placeholderResendCache: import("../index.js").CacheStore;
+    getAgents: () => Promise<import("../index.js").BusinessAgent[]>;
+    getChatAssignment: (jid: string) => Promise<import("../index.js").BusinessAgent | undefined>;
+    getAssignedChats: (agent: string | import("../index.js").BusinessAgent) => Promise<string[]>;
+    assignChat: (jid: string, agent: string | import("../index.js").BusinessAgent) => Promise<void>;
+    unassignChat: (jid: string) => Promise<void>;
+    addLabel: (jid: string, labels: import("../index.js").LabelActionBody) => Promise<void>;
     addChatLabel: (jid: string, labelId: string) => Promise<void>;
     removeChatLabel: (jid: string, labelId: string) => Promise<void>;
     addMessageLabel: (jid: string, messageId: string, labelId: string) => Promise<void>;
@@ -133,12 +141,12 @@ export declare const makeNewsletterSocket: (config: SocketConfig) => {
         id: string;
         fromMe?: boolean;
     }[], star: boolean) => Promise<void>;
-    addOrEditQuickReply: (quickReply: import("../Types/Bussines").QuickReplyAction) => Promise<void>;
+    addOrEditQuickReply: (quickReply: import("../Types/Bussines.js").QuickReplyAction) => Promise<void>;
     removeQuickReply: (timestamp: string) => Promise<void>;
     type: "md";
-    ws: import("./Client").WebSocketClient;
-    ev: import("..").BaileysEventEmitter & {
-        process(handler: (events: Partial<import("..").BaileysEventMap>) => void | Promise<void>): () => void;
+    ws: import("./Client/index.js").WebSocketClient;
+    ev: import("../index.js").BaileysEventEmitter<import("../index.js").BaileysEventMap> & {
+        process(handler: (events: Partial<import("../index.js").BaileysEventMap>) => void | Promise<void>): () => void;
         buffer(): void;
         createBufferedFunction<A extends any[], T>(work: (...args: A) => Promise<T>): (...args: A) => Promise<T>;
         flush(): boolean;
@@ -146,57 +154,44 @@ export declare const makeNewsletterSocket: (config: SocketConfig) => {
         destroy(): void;
     };
     authState: {
-        creds: import("..").AuthenticationCreds;
-        keys: import("..").SignalKeyStoreWithTransaction;
+        creds: import("../index.js").AuthenticationCreds;
+        keys: import("../index.js").SignalKeyStoreWithRecordTransaction;
     };
-    signalRepository: import("..").SignalRepositoryWithLIDStore;
-    user: import("..").Contact | undefined;
+    signalRepository: import("../index.js").SignalRepositoryWithLIDStore;
+    user: import("../index.js").Contact | undefined;
     generateMessageTag: () => string;
-    query: (node: import("..").BinaryNode, timeoutMs?: number) => Promise<any>;
-    waitForMessage: <T>(msgId: string, timeoutMs?: number | undefined) => Promise<T | undefined>;
+    query: (node: import("../index.js").BinaryNode, timeoutMs?: number) => Promise<any>;
+    waitForMessage: <T>(msgId: string, timeoutMs?: number | undefined) => Promise<T>;
     waitForSocketOpen: () => Promise<void>;
     sendRawMessage: (data: Uint8Array | Buffer) => Promise<void>;
-    sendNode: (frame: import("..").BinaryNode) => Promise<void>;
+    sendNode: (frame: import("../index.js").BinaryNode) => Promise<void>;
     logout: (msg?: string) => Promise<void>;
     end: (error: Error | undefined) => Promise<void>;
+    connect: () => Promise<void>;
+    disconnect: (error?: Error) => Promise<void>;
+    destroy: (error?: Error) => Promise<void>;
+    getStatus: () => import("../index.js").SocketStatus;
     registerSocketEndHandler: (handler: (error: Error | undefined) => void | Promise<void>) => void;
-    onUnexpectedError: (err: Error | import("@hapi/boom").Boom, msg: string) => void;
+    registerConnectionEndHandler: (handler: (error: Error | undefined) => void | Promise<void>) => void;
+    onUnexpectedError: (err: Error | Boom, msg: string) => void;
     uploadPreKeys: (count?: number) => Promise<void>;
     uploadPreKeysToServerIfRequired: () => Promise<void>;
     digestKeyBundle: () => Promise<void>;
     rotateSignedPreKey: () => Promise<void>;
+    refreshMediaConn: (forceGet?: boolean) => Promise<import("../index.js").MediaConnInfo>;
+    getMediaHost: () => string;
     requestPairingCode: (phoneNumber: string, customPairingCode?: string) => Promise<string>;
-    updateServerTimeOffset: ({ attrs }: import("..").BinaryNode) => void;
+    updateServerTimeOffset: ({ attrs }: import("../index.js").BinaryNode) => void;
     sendUnifiedSession: () => Promise<void>;
-    wamBuffer: import("..").BinaryInfo;
-    waitForConnectionUpdate: (check: (u: Partial<import("..").ConnectionState>) => Promise<boolean | undefined>, timeoutMs?: number) => Promise<void>;
+    wamBuffer: import("../index.js").BinaryInfo;
+    waitForConnectionUpdate: (check: (update: Partial<import("../index.js").ConnectionState>) => Promise<boolean | undefined>, timeoutMs?: number) => Promise<void>;
     sendWAMBuffer: (wamBuffer: Buffer) => Promise<any>;
-    executeUSyncQuery: (usyncQuery: import("..").USyncQuery) => Promise<import("..").USyncQueryResult | undefined>;
+    executeUSyncQuery: (usyncQuery: import("../index.js").USyncQuery) => Promise<import("../index.js").USyncQueryResult | undefined>;
     onWhatsApp: (...phoneNumber: string[]) => Promise<{
         jid: string;
         exists: boolean;
     }[] | undefined>;
-    fetchAccountReachoutTimelock: () => Promise<import("..").ReachoutTimelockState>;
-    fetchNewChatMessageCap: () => Promise<import("..").NewChatMessageCapInfo>;
-    offlineResume: {
-        attachQueue(q: {
-            pendingCount: number;
-            receivedCount: number;
-            processedCount: number;
-            failedCount: number;
-            isIdle: () => boolean;
-            waitForIdle: () => Promise<void>;
-            onStanzaProcessed?: (fn: () => void) => () => void;
-        }): void;
-        begin(): void;
-        handlePreview(count: number | string | undefined): void;
-        noteReceived(): void;
-        handleTerminal(count: number | string | undefined): void;
-        isActive(): boolean;
-        isFinalized(): boolean;
-        metrics: () => import("..").OfflineResumeMetrics;
-        dispose(): void;
-    };
+    fetchAccountReachoutTimelock: () => Promise<import("../index.js").ReachoutTimelockState>;
+    fetchNewChatMessageCap: () => Promise<import("../index.js").NewChatMessageCapInfo>;
 };
 export type NewsletterSocket = ReturnType<typeof makeNewsletterSocket>;
-//# sourceMappingURL=newsletter.d.ts.map

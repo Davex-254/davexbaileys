@@ -14,7 +14,7 @@
  * lives on the server, not in this process.
  */
 
-import makeWASocket, { useMultiFileAuthState, Browsers } from '../src'
+import makeWASocket, { useMultiFileAuthState, Browsers } from '../lib/index.js'
 import { writeFileSync } from 'fs'
 
 const AUTH_DIR = 'baileys_auth_info'

@@ -1,17 +1,5 @@
-import { proto } from '../../WAProto/index.js';
-import type { WAMessage, WAMessageKey } from '../Types/index.js';
-export type PollAddOptionMessage = {
-    pollCreationMessageKey?: proto.IMessageKey;
-    addOption?: {
-        optionName?: string;
-        optionHash?: string;
-        optionDatetime?: number;
-    };
-    metadata?: {
-        pollNameHash?: Uint8Array;
-        lastEditStanzaId?: string;
-    };
-};
+import { proto } from 'protococktail';
+import type { PollAddOptionMessage, WAMessage, WAMessageKey } from '../Types/index.js';
 import type { BinaryNode } from '../WABinary/index.js';
 import { type MediaDownloadOptions } from './messages-media.js';
 /** mimetype of the encrypted bundle (WAWebMessageHistoryValidation) */
@@ -37,7 +25,7 @@ export declare const GROUP_HISTORY_MAX_RECORDS = 5000;
 /** Largest inflated bundle a receiver decodes, so a small zlib payload cannot expand without bound */
 export declare const GROUP_HISTORY_MAX_INFLATED_BYTES: number;
 /** one `UnCountedAssociatedMessageList` of a bundle (WAWebProtobufsGroupHistory.pb) */
-/** a bundled message; `pollAddOption` holds Message field 121, coded by hand below */
+/** a bundled message; `pollAddOption` holds Message field 121, which protococktail drops */
 export type GroupHistoryMessage = proto.IWebMessageInfo & {
     pollAddOption?: PollAddOptionMessage;
 };
@@ -48,7 +36,7 @@ export type GroupHistoryAssociatedMessageList = {
 };
 /**
  * The plaintext of a group history bundle, `GroupHistory` in WAWebProtobufsGroupHistory.pb.
- * The proto schema does not ship this message, so it is coded by hand here.
+ * protococktail does not ship this message yet, so it is coded by hand here.
  */
 export type GroupHistory = {
     /** messages in the time window, newest first */
@@ -86,10 +74,7 @@ export declare const decompressGroupHistory: (bytes: Uint8Array, maxOutputLength
  * content's `contextInfo.expiration` counted from the message timestamp.
  */
 export declare const isExpiredDisappearingMessage: (msg: Pick<WAMessage, "message" | "messageTimestamp" | "ephemeralDuration" | "ephemeralStartTimestamp" | "keepInChat">, now: number) => boolean;
-export declare const isGroupHistoryShareableMessage: (msg: Pick<WAMessage, "message" | "messageStubType"> & {
-    isGroupStatus?: boolean;
-    statusKind?: "personal" | "group" | "channel";
-}) => boolean;
+export declare const isGroupHistoryShareableMessage: (msg: Pick<WAMessage, "message" | "messageStubType"> & Partial<Pick<WAMessage, "isGroupStatus" | "statusKind">>) => boolean;
 export type SelectGroupHistoryOptions = {
     /** unix seconds, defaults to now */
     now?: number;
@@ -121,9 +106,7 @@ export declare const selectOutOfWindowPinnedMessages: (groupJid: string, pinned:
  * with association type POLL_ADD_OPTION. Only options of polls in `shared` are kept.
  * Each message needs `pollAddOption` and `messageContextInfo.messageAssociation.parentMessageKey`.
  */
-export declare const buildPollAddOptionLists: (shared: WAMessage[], pollAddOptions: (WAMessage & {
-    pollAddOption?: PollAddOptionMessage;
-})[], now?: number) => GroupHistoryAssociatedMessageList[];
+export declare const buildPollAddOptionLists: (shared: WAMessage[], pollAddOptions: WAMessage[], now?: number) => GroupHistoryAssociatedMessageList[];
 /**
  * Converts a stored message into the `WebMessageInfo` WA Web puts in a bundle.
  * Only the fields WAWebMessagePluginGenerateWebMessageInfo writes are kept, so
@@ -174,7 +157,3 @@ export type GroupHistoryReportingToken = {
 export declare const generateGroupHistoryReportingTokens: (encodedHistory: Uint8Array, bundleMessageSecret: Uint8Array, senderJid: string, groupJid: string) => GroupHistoryReportingToken[];
 /** the `<reporting>` node of a bundle (WAWebGroupHistoryReportingTokenUtils.buildGroupHistoryReportingMessageStanza) */
 export declare const buildGroupHistoryReportingNode: (tokens: GroupHistoryReportingToken[]) => BinaryNode | undefined;
-/** compat alias: wire format is upstream's group-history bundle. */
-export declare const GROUP_HISTORY_BUNDLE_MIMETYPE = "application/protobuf";
-export declare const encodeGroupHistoryBundle: (messages: WAMessage[]) => Buffer<ArrayBuffer>;
-//# sourceMappingURL=group-history.d.ts.map

@@ -7,9 +7,9 @@
   <a href="https://github.com/Davex-254/davexbaileys"><img src="https://img.shields.io/badge/GitHub-Davex--254-111c3a?style=for-the-badge&logo=github" alt="GitHub" /></a>
 </div>
 
-**davexbaileys** is a Dave Tech-maintained TypeScript library for interacting with the WhatsApp Web API. It exposes the standard Baileys socket surface together with the additional methods implemented in this repository.
+**davexbaileys** is a Dave Tech-maintained library for interacting with the WhatsApp Web API. It exposes the standard Baileys socket surface together with the additional methods implemented in this repository.
 
-> This README documents the current source tree. Method names and examples below are taken from `src/` and the public re-exports in `src/index.ts`.
+> **v2.7.0 (2026-12-31):** rebuilt on the official Baileys **7.3.1** base. Official send/receive/decrypt/crypto/session code is untouched; all Davex features (WABuilder buttons/carousel/AIRich, newsletter schedule/directory/messages, channel/group status, AI groups/Meta AI, sticker packs, username/LID, pairing, view-once recovery, quiz/timed poll, article cards, app-state helpers, bizprofile, payments/reporting) are additive layers on top. Placeholder-resend and fork decrypt/sender-key/retry deviations were deliberately omitted — they caused own-group commands to arrive as stubs and replies to show as "waiting for this message". See `DAVEX-FEATURES.md` for the full list.
 
 ## Installation
 

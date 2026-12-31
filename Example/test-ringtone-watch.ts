@@ -16,7 +16,7 @@
 // Events are also appended to baileys_auth_info/test-ringtone-watch.json.
 import { Boom } from '@hapi/boom'
 import { appendFileSync } from 'node:fs'
-import makeWASocket, { fetchLatestBaileysVersion, makeCacheableSignalKeyStore, useMultiFileAuthState } from '../src'
+import makeWASocket, { fetchLatestBaileysVersion, makeCacheableSignalKeyStore, useMultiFileAuthState } from '../lib/index.js'
 import P from 'pino'
 
 const AUTH_DIR = 'baileys_auth_info'

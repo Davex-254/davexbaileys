@@ -14,7 +14,7 @@
  * Pass the channel JID as an argument — never hardcode a channel you
  * follow into a shared script.
  */
-import makeWASocket, { DisconnectReason, makeCacheableSignalKeyStore, useMultiFileAuthState } from '../src'
+import makeWASocket, { DisconnectReason, makeCacheableSignalKeyStore, useMultiFileAuthState } from '../lib/index.js'
 import { Boom } from '@hapi/boom'
 import qrcode from 'qrcode-terminal'
 import P from 'pino'

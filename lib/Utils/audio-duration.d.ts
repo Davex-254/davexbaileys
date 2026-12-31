@@ -35,4 +35,3 @@ export declare const readMp4TrackDuration: (source: ByteSource, handlerType: "so
 export declare const readAudioDuration: (source: ByteSource) => Promise<number | undefined>;
 /** the mimetype to send the audio in `source` with, or undefined if WhatsApp has none for its format */
 export declare const readAudioMimetype: (source: ByteSource) => Promise<string | undefined>;
-//# sourceMappingURL=audio-duration.d.ts.map

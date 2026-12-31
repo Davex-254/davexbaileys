@@ -1,5 +1,4 @@
-import type { GroupMetadata, WAMessageKey } from '../Types/index.js';
-import type { UsernameUpdate } from '../Types/Username.js';
+import type { GroupMetadata, UsernameUpdate, WAMessageKey } from '../Types/index.js';
 export type UsernameValidationError = 'INVALID_CHARACTER' | 'INVALID_LENGTH' | 'INVALID_NO_LETTERS' | 'INVALID_PERIODS' | 'INVALID_DOMAIN_SUFFIX' | 'INVALID_WWW_PREFIX' | 'INVALID_WORD';
 /** Checks a username the way WhatsApp Web does before it is sent. Returns the first rule it breaks, if any */
 export declare const validateUsername: (username: string) => UsernameValidationError | undefined;
@@ -11,4 +10,3 @@ export declare const normalizeUsername: (username: string) => string;
 export declare const getMessageKeyUsernames: (key: WAMessageKey) => UsernameUpdate[];
 /** Usernames in group metadata: creator, subject and description owners, and participants (WAWebLidMappingUsernameLearnUtils) */
 export declare const getGroupMetadataUsernames: (metadata: GroupMetadata) => UsernameUpdate[];
-//# sourceMappingURL=username.d.ts.map

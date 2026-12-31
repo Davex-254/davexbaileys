@@ -26,7 +26,4 @@ export declare class USyncQuery {
     withBotProfileProtocol(): this;
     withLIDProtocol(): this;
     withUsernameProtocol(): this;
-    withPictureProtocol(type?: 'image' | 'preview'): this;
-    withTextStatusProtocol(): this;
 }
-//# sourceMappingURL=USyncQuery.d.ts.map

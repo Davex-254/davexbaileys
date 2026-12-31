@@ -1,3 +1,10 @@
+## 2.7.0 (2026-12-31)
+
+- Rebuilt on official Baileys 7.3.1 base; official send/receive/decrypt/crypto/session untouched.
+- All Davex features ported additively (see DAVEX-FEATURES.md).
+- Omitted: placeholder-resend, fork decrypt/sender-key/retry deviations (own-group stub / waiting-for-message cause).
+- Dependencies now official: libsignal ^7.0.1, baileys-core ^0.6.1, protococktail, plus protobufjs for Davex modules.
+
 # Changelog
 
 # 2.5.29 (2026-12-06)

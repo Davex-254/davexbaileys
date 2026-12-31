@@ -1,47 +1,6 @@
-import { proto } from '../../WAProto/index.js';
+import { proto } from 'protococktail';
 import type { LIDMappingStore } from '../Signal/lid-mapping.js';
-import type { ChatMutation, WAMessage, WAMessageKey } from '../Types/index.js';
-/**
- * A stored message secret. Records are dropped when the message is deleted
- * for me, and when its chat is cleared or deleted. Records of disappearing
- * messages and statuses carry `expiresAtS` and are deleted on the first
- * lookup after that time. Deleting records of a cleared or deleted chat
- * needs `listIds` on the key store; without it only records in memory go.
- */
-export type MessageSecretRecord = {
-    /** the 32-byte secret */
-    secret: Uint8Array;
-    /** when the message was sent, in seconds; enables the message edit window check */
-    timestampS?: number;
-    /**
-     * when the message expires, in seconds: send time plus the disappearing
-     * timer, or plus 24 hours for a status. Unset for messages that do not expire
-     */
-    expiresAtS?: number;
-};
-/**
- * The slice of a key store {@link MessageSecretStore} needs. The official
- * `SignalDataTypeMap` has no `'message-secret'` record type yet, so stores
- * passed here must accept that type name at runtime (the multi-file and
- * sqlite auth states store arbitrary type names).
- */
-export type MessageSecretKeyStore = {
-    get(type: 'message-secret', ids: string[]): Promise<{
-        [id: string]: MessageSecretRecord;
-    }> | {
-        [id: string]: MessageSecretRecord;
-    };
-    set(data: {
-        'message-secret': {
-            [id: string]: MessageSecretRecord | null;
-        };
-    }): Promise<void> | void;
-    listIds?(type: 'message-secret'): AsyncIterable<string>;
-};
-/** A chat mutation as app-state sync delivers it, with its syncd operation when known */
-export type MessageSecretChatMutation = ChatMutation & {
-    operation?: proto.SyncdMutation.SyncdOperation;
-};
+import type { ChatMutation, SignalKeyStore, WAMessage, WAMessageKey } from '../Types/index.js';
 import type { ILogger } from './logger.js';
 import { type MessageAddonParent } from './message-addon.js';
 /** Disappearing-message timer of a message in seconds, from its context info */
@@ -98,7 +57,7 @@ export declare class MessageSecretStore {
     /** chat id prefixes waiting for deletion, with the range end or undefined for the whole chat */
     private chatDeletes;
     private chatDeleteRun;
-    constructor(keys: MessageSecretKeyStore, getMeId: () => string | undefined, logger?: ILogger | undefined, 
+    constructor(keys: SignalKeyStore, getMeId: () => string | undefined, logger?: ILogger | undefined, 
     /** resolves LID/PN alternates, so deletes also reach records stored under the other form */
     lidMapping?: Pick<LIDMappingStore, "getLIDForPN" | "getPNForLID"> | undefined);
     /** Store the secret of one message, if it carries one. Never throws */
@@ -137,7 +96,7 @@ export declare class MessageSecretStore {
      * Apply an app state mutation that deletes messages on WhatsApp: delete for
      * me, clear chat and delete chat. Other mutations are ignored. Never throws
      */
-    applySyncAction({ syncAction, index, operation }: MessageSecretChatMutation): Promise<void>;
+    applySyncAction({ syncAction, index, operation }: ChatMutation): Promise<void>;
     private deleteQueuedChats;
     /** Record ids a message key may be stored under */
     private idsOf;
@@ -154,4 +113,3 @@ export declare class MessageSecretStore {
     private scheduleRetry;
     private scheduleFlush;
 }
-//# sourceMappingURL=message-secret-store.d.ts.map

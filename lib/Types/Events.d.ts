@@ -1,6 +1,7 @@
 import type { Boom } from '@hapi/boom';
-import { proto } from '../../WAProto/index.js';
+import { proto } from 'protococktail';
 import type { AuthenticationCreds, LIDMapping } from './Auth.js';
+import type { BusinessAgentUpdate, ChatAssignmentUpdate } from './BusinessAgent.js';
 import type { WACallEvent } from './Call.js';
 import type { Chat, ChatUpdate, PresenceData } from './Chat.js';
 import type { Contact } from './Contact.js';
@@ -8,12 +9,17 @@ import type { GroupMetadata, GroupParticipant, ParticipantAction, RequestJoinAct
 import type { Label } from './Label.js';
 import type { LabelAssociation } from './LabelAssociation.js';
 import type { MessageUpsertType, MessageUserReceiptUpdate, WAMessage, WAMessageKey, WAMessageUpdate } from './Message.js';
-import type { ChannelStatus } from './ChannelStatus.js';
-import type { NewsletterLiveUpdate } from './Newsletter.js';
 import type { ConnectionState, NewChatMessageCapInfo } from './State.js';
-export type BaileysEventMap = {
+export type BusinessEventMap = {
+    'agent.update': BusinessAgentUpdate;
+    'chat-assignment.update': ChatAssignmentUpdate;
+};
+export type BaileysEventMap = BusinessEventMap & {
+    /** connection state has been updated -- WS closed, opened, connecting etc. */
     'connection.update': Partial<ConnectionState>;
+    /** credentials updated -- some metadata, keys or something */
     'creds.update': Partial<AuthenticationCreds>;
+    /** set chats (history sync), everything is reverse chronologically sorted */
     'messaging-history.set': {
         chats: Chat[];
         contacts: Contact[];
@@ -26,15 +32,26 @@ export type BaileysEventMap = {
         chunkOrder?: number | null;
         peerDataRequestSessionId?: string | null;
     };
+    /** signals history sync milestones (completion or stall) per sync type */
     'messaging-history.status': {
+        /** which sync phase this status refers to */
         syncType: proto.HistorySync.HistorySyncType;
+        /** the status of this sync phase */
         status: 'complete' | 'paused';
+        /**
+         * progress === 100 was received from the server.
+         * when false, completion was inferred via timeout (no more chunks arriving).
+         */
         explicit: boolean;
     };
+    /** upsert chats */
     'chats.upsert': Chat[];
+    /** update the given chats */
     'chats.update': ChatUpdate[];
     'lid-mapping.update': LIDMapping;
+    /** delete chats with given ID */
     'chats.delete': string[];
+    /** presence of contact in a chat updated */
     'presence.update': {
         id: string;
         presences: {
@@ -58,11 +75,17 @@ export type BaileysEventMap = {
         };
         error?: Boom;
     }[];
+    /**
+     * add/update the given messages. If they were received while the connection was online,
+     * the update will have type: "notify"
+     * if requestId is provided, then the messages was received from the phone due to it being unavailable
+     *  */
     'messages.upsert': {
         messages: WAMessage[];
         type: MessageUpsertType;
         requestId?: string;
     };
+    /** message was reacted to. If reaction was removed -- then "reaction.text" will be falsey */
     'messages.reaction': {
         key: WAMessageKey;
         reaction: proto.IReaction;
@@ -70,6 +93,7 @@ export type BaileysEventMap = {
     'message-receipt.update': MessageUserReceiptUpdate[];
     'groups.upsert': GroupMetadata[];
     'groups.update': Partial<GroupMetadata>[];
+    /** apply an action to participants in a group */
     'group-participants.update': {
         id: string;
         author: string;
@@ -92,6 +116,7 @@ export type BaileysEventMap = {
         groupId: string;
         participant: string;
         participantAlt?: string;
+        /** the new tag; an empty string when the member removed their tag */
         label: string;
         messageTimestamp?: number;
     };
@@ -102,12 +127,14 @@ export type BaileysEventMap = {
         blocklist: string[];
         type: 'add' | 'remove';
     };
+    /** Receive an update on a call, including when the call was received, rejected, accepted */
     call: WACallEvent[];
     'labels.edit': Label;
     'labels.association': {
         association: LabelAssociation;
         type: 'add' | 'remove';
     };
+    /** Newsletter-related events */
     'newsletter.reaction': {
         id: string;
         server_id: string;
@@ -133,10 +160,8 @@ export type BaileysEventMap = {
         id: string;
         update: any;
     };
-    /** view/reaction counter updates for channel posts (subscribeNewsletterUpdates) */
-    'newsletter.live-update': NewsletterLiveUpdate;
-    'newsletter.status': ChannelStatus;
     'message-capping.update': NewChatMessageCapInfo;
+    /** Settings and actions sync events */
     'chats.lock': {
         id: string;
         locked: boolean;
@@ -228,10 +253,16 @@ export type BufferedEventData = {
     };
 };
 export type BaileysEvent = keyof BaileysEventMap;
-export interface BaileysEventEmitter {
-    on<T extends keyof BaileysEventMap>(event: T, listener: (arg: BaileysEventMap[T]) => void): void;
-    off<T extends keyof BaileysEventMap>(event: T, listener: (arg: BaileysEventMap[T]) => void): void;
-    removeAllListeners<T extends keyof BaileysEventMap>(event: T): void;
-    emit<T extends keyof BaileysEventMap>(event: T, arg: BaileysEventMap[T]): boolean;
+export interface BaileysEventEmitter<EventMap = BaileysEventMap> {
+    on<T extends keyof EventMap>(event: T, listener: (arg: EventMap[T]) => void): void;
+    off<T extends keyof EventMap>(event: T, listener: (arg: EventMap[T]) => void): void;
+    removeAllListeners<T extends keyof EventMap>(event: T): void;
+    emit<T extends keyof EventMap>(event: T, arg: EventMap[T]): boolean;
 }
-//# sourceMappingURL=Events.d.ts.map
+/**
+ * Events that helpers taking an emitter can rely on. Code written for an earlier release
+ * may pass an emitter typed without the business events.
+ */
+export type CoreEventMap = Omit<BaileysEventMap, keyof BusinessEventMap>;
+/** The part of an emitter that helpers which only send events need */
+export type CoreEventSink = Pick<BaileysEventEmitter<CoreEventMap>, 'emit'>;

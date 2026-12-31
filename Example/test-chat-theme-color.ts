@@ -6,7 +6,7 @@
 // Usage: npx tsx ./Example/test-chat-theme-color.ts [group-jid] [dm-jid]
 import { Boom } from '@hapi/boom'
 import { writeFileSync } from 'node:fs'
-import makeWASocket, { fetchLatestBaileysVersion, makeCacheableSignalKeyStore, useMultiFileAuthState } from '../src'
+import makeWASocket, { fetchLatestBaileysVersion, makeCacheableSignalKeyStore, useMultiFileAuthState } from '../lib/index.js'
 import P from 'pino'
 
 const AUTH_DIR = 'baileys_auth_info'

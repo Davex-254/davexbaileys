@@ -24,7 +24,7 @@ import makeWASocket, {
 	makeCacheableSignalKeyStore,
 	useMultiFileAuthState,
 	type WAMessage
-} from '../src'
+} from '../lib/index.js'
 import P from 'pino'
 
 const AUTH_DIR = 'baileys_auth_info'

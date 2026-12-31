@@ -14,7 +14,7 @@
 // resetDirectChatWallpaper, or clearChatTheme, or from the phone.
 import { Boom } from '@hapi/boom'
 import { readFileSync, writeFileSync } from 'node:fs'
-import makeWASocket, { fetchLatestBaileysVersion, makeCacheableSignalKeyStore, useMultiFileAuthState } from '../src'
+import makeWASocket, { fetchLatestBaileysVersion, makeCacheableSignalKeyStore, useMultiFileAuthState } from '../lib/index.js'
 import P from 'pino'
 
 const AUTH_DIR = 'baileys_auth_info'

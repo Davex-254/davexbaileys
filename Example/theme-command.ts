@@ -19,8 +19,8 @@
 // Colour names: royal-blue, red, emerald, green, pink, purple,
 // default. A full id like Royal-Blue@Tonal works too.
 import { Boom } from '@hapi/boom'
-import makeWASocket, { downloadMediaMessage, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, useMultiFileAuthState } from '../src'
-import type { WAMessage } from '../src'
+import makeWASocket, { downloadMediaMessage, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, useMultiFileAuthState } from '../lib/index.js'
+import type { WAMessage } from '../lib/index.js'
 import P from 'pino'
 
 const AUTH_DIR = 'baileys_auth_info'
