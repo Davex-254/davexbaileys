@@ -208,11 +208,16 @@ export class MessageRetryManager {
 		return this.getRetryCount(messageId) >= this.maxMsgRetryCount
 	}
 
-	markRetrySuccess(messageId: string): void {
+	markRetrySuccess(messageId: string, _remoteJid?: string, keepCached = false): void {
 		this.statistics.successfulRetries++
 		this.retryCounters.delete(messageId)
 		this.cancelPendingPhoneRequest(messageId)
-		this.removeRecentMessage(messageId)
+		// Official #3651: keep the payload for other devices (linked devices of
+		// the contact or ours) that may still ask for a retry; the cache is
+		// bounded by size/TTL and cleared on revoke/socket end.
+		if (!keepCached) {
+			this.removeRecentMessage(messageId)
+		}
 	}
 
 	markRetryFailed(messageId: string): void {

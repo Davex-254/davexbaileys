@@ -58,6 +58,7 @@ import {
 	type BinaryNode,
 	getBinaryNodeChild,
 	getBinaryNodeChildren,
+	isJidGroup,
 	isLidUser,
 	isPnUser,
 	jidDecode,
@@ -166,7 +167,26 @@ export const makeChatsSocket = (config: SocketConfig) => {
 	const serverProps = {
 		privacyTokenOn1to1: true,
 		profilePicPrivacyToken: true,
-		lidTrustedTokenIssueToLid: false
+		lidTrustedTokenIssueToLid: false,
+		privacyTokenOnGroupCreate: false,
+		privacyTokenOnGroupAdd: false
+	}
+	// Official #3646: WhatsApp only re-sends server props when they change, so
+	// restore the saved values on reconnect instead of falling back to defaults.
+	const savedPropValues =
+		authState.creds.serverProps?.hash && authState.creds.serverProps.hash === authState.creds.lastPropHash
+			? authState.creds.serverProps.values
+			: undefined
+	if (savedPropValues) {
+		const flag = (code: string, name: string, current: boolean) => {
+			const value = savedPropValues[code] ?? savedPropValues[name]
+			return value === undefined || value === null ? current : value === 'true' || value === '1'
+		}
+		serverProps.privacyTokenOn1to1 = flag('10518', 'privacy_token_sending_on_all_1_on_1_messages', serverProps.privacyTokenOn1to1)
+		serverProps.profilePicPrivacyToken = flag('9666', 'profile_scraping_privacy_token_in_photo_iq', serverProps.profilePicPrivacyToken)
+		serverProps.lidTrustedTokenIssueToLid = flag('14303', 'lid_trusted_token_issue_to_lid', serverProps.lidTrustedTokenIssueToLid)
+		serverProps.privacyTokenOnGroupCreate = flag('11261', 'privacy_token_sending_on_group_create', serverProps.privacyTokenOnGroupCreate)
+		serverProps.privacyTokenOnGroupAdd = flag('11262', 'privacy_token_sending_on_group_participant_add', serverProps.privacyTokenOnGroupAdd)
 	}
 
 	let syncState: SyncState = SyncState.Connecting
@@ -1002,11 +1022,20 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		const tcTokenContent = isUserJid
 			? await buildTcTokenFromJid({ authState, jid: normalizedToJid, getLIDForPN })
 			: undefined
+		// Official #3645: the server doesn't answer a presence subscription to a
+		// phone number; WA Web always subscribes to the LID. Fall back to the
+		// number when the LID lookup fails.
+		const lid = isPnUser(normalizedToJid)
+			? await getLIDForPN(normalizedToJid).catch(err => {
+					logger.warn({ err }, 'failed to look up the LID for a presence subscription')
+					return null
+				})
+			: undefined
 
 		return sendNode({
 			tag: 'presence',
 			attrs: {
-				to: toJid,
+				to: lid ? jidNormalizedUser(lid) : isUserJid ? normalizedToJid : toJid,
 				id: generateMessageTag(),
 				type: 'subscribe'
 			},
@@ -1026,8 +1055,10 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		if (tag === 'presence') {
 			presence = {
 				lastKnownPresence: attrs.type === 'unavailable' ? 'unavailable' : 'available',
-				lastSeen: attrs.last && attrs.last !== 'deny' ? +attrs.last : undefined,
-				groupOnlineCount: attrs.count ? +attrs.count : undefined
+				// besides a time, `last` can be deny, none or error
+				lastSeen: /^\d+$/.test(attrs.last ?? '') ? +attrs.last! : undefined,
+				// a group with nobody online comes as unavailable, without a count
+				groupOnlineCount: attrs.count ? +attrs.count : isJidGroup(jid) && attrs.type === 'unavailable' ? 0 : undefined
 			}
 		} else if (Array.isArray(content)) {
 			const [firstChild] = content
@@ -1182,6 +1213,23 @@ export const makeChatsSocket = (config: SocketConfig) => {
 		const lidIssueProp = props['14303'] ?? props['lid_trusted_token_issue_to_lid']
 		if (lidIssueProp !== undefined) {
 			serverProps.lidTrustedTokenIssueToLid = lidIssueProp === 'true' || lidIssueProp === '1'
+		}
+
+		// Official #3648: tctokens on group create / participant add, gated by server props
+		const groupCreateProp = props['11261'] ?? props['privacy_token_sending_on_group_create']
+		if (groupCreateProp !== undefined) {
+			serverProps.privacyTokenOnGroupCreate = groupCreateProp === 'true' || groupCreateProp === '1'
+		}
+
+		const groupAddProp = props['11262'] ?? props['privacy_token_sending_on_group_participant_add']
+		if (groupAddProp !== undefined) {
+			serverProps.privacyTokenOnGroupAdd = groupAddProp === 'true' || groupAddProp === '1'
+		}
+
+		// Official #3646: save the props with their hash; unchanged props are not re-sent
+		if (propsNode?.attrs?.hash && Object.keys(props).length > 0) {
+			authState.creds.serverProps = { hash: propsNode.attrs.hash, values: { ...props } }
+			ev.emit('creds.update', authState.creds)
 		}
 
 		logger.debug({ serverProps }, 'fetched props')

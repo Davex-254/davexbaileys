@@ -59,6 +59,13 @@ export type AuthenticationCreds = SignalCreds & {
     registered: boolean;
     pairingCode: string | undefined;
     lastPropHash: string | undefined;
+    /** Server settings saved with their hash; WhatsApp re-sends them only when they change (official #3646). */
+    serverProps?: {
+        hash: string;
+        values: {
+            [code: string]: string | null;
+        };
+    };
     routingInfo: Buffer | undefined;
     additionalData?: any | undefined;
 };

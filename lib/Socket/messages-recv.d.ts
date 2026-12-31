@@ -314,6 +314,7 @@ export declare const makeMessagesRecvSocket: (config: SocketConfig) => {
     groupToggleEphemeral: (jid: string, ephemeralExpiration: number) => Promise<void>;
     groupSettingUpdate: (jid: string, setting: "announcement" | "not_announcement" | "locked" | "unlocked") => Promise<void>;
     groupMemberAddMode: (jid: string, mode: "admin_add" | "all_member_add") => Promise<void>;
+    groupMemberShareHistoryMode: (jid: string, mode: "admin_share" | "all_member_share") => Promise<void>;
     groupJoinApprovalMode: (jid: string, mode: "on" | "off") => Promise<void>;
     groupFetchAllParticipating: () => Promise<{
         [_: string]: import("../Types").GroupMetadata;
@@ -322,6 +323,8 @@ export declare const makeMessagesRecvSocket: (config: SocketConfig) => {
         privacyTokenOn1to1: boolean;
         profilePicPrivacyToken: boolean;
         lidTrustedTokenIssueToLid: boolean;
+        privacyTokenOnGroupCreate: boolean;
+        privacyTokenOnGroupAdd: boolean;
     };
     createCallLink: (type: "audio" | "video", event?: {
         startTime: number;

@@ -28,5 +28,22 @@ type StoreTcTokensParams = {
     onNewJidStored?: (jid: string) => void;
 };
 export declare function storeTcTokensFromIqResult({ result, fallbackJid, keys, getLIDForPN, onNewJidStored }: StoreTcTokensParams): Promise<void>;
+/**
+ * Official #3648: participant nodes for group create/add, each carrying its
+ * trusted-contact token when the server props gate it on. Bot/non-user
+ * participants (e.g. Meta AI @bot) never get a token.
+ */
+export declare function participantNodesWithTcTokens(sock: {
+    authState: {
+        keys: SignalKeyStoreWithTransaction;
+    };
+    signalRepository: {
+        lidMapping: {
+            getLIDForPN: (pn: string) => Promise<string | null>;
+        };
+    };
+}, participants: string[], enabled: boolean | undefined, logger?: {
+    warn: (obj: unknown, msg: string) => void;
+}): Promise<BinaryNode[]>;
 export {};
 //# sourceMappingURL=tc-token-utils.d.ts.map

@@ -59,6 +59,8 @@ export declare const makeGroupsSocket: (config: SocketConfig) => {
         privacyTokenOn1to1: boolean;
         profilePicPrivacyToken: boolean;
         lidTrustedTokenIssueToLid: boolean;
+        privacyTokenOnGroupCreate: boolean;
+        privacyTokenOnGroupAdd: boolean;
     };
     createCallLink: (type: "audio" | "video", event?: {
         startTime: number;

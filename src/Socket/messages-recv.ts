@@ -3,7 +3,13 @@ import { Boom } from '@hapi/boom'
 import { randomBytes } from 'crypto'
 import Long from 'long'
 import { proto } from '../../WAProto/index.js'
-import { DEFAULT_CACHE_TTLS, KEY_BUNDLE_TYPE, PLACEHOLDER_MAX_AGE_SECONDS, STATUS_EXPIRY_SECONDS } from '../Defaults'
+import {
+        DEFAULT_CACHE_TTLS,
+        DEFAULT_CONNECTION_CONFIG,
+        KEY_BUNDLE_TYPE,
+        PLACEHOLDER_MAX_AGE_SECONDS,
+        STATUS_EXPIRY_SECONDS
+} from '../Defaults'
 import type {
         CacheStore,
         GroupParticipant,
@@ -72,12 +78,15 @@ import {
         getBinaryNodeChildren,
         getBinaryNodeChildString,
         getBinaryNodeChildUInt,
+        isHostedLidUser,
+        isHostedPnUser,
         isJidGroup,
         isJidNewsletter,
         isJidStatusBroadcast,
         isLidUser,
         isPnUser,
         jidDecode,
+        jidEncode,
         jidNormalizedUser,
         type JidWithDevice,
         S_WHATSAPP_NET
@@ -86,9 +95,42 @@ import { decodeChannelStatus } from './channelStatus'
 import { extractGroupMetadata } from './groups'
 import { makeMessagesSocket } from './messages-send'
 
+/**
+ * Official #3651: chat JID for retry lookups without a device suffix, mapping
+ * hosted user domains to the plain user chat.
+ */
+const normalizeRetryChatJid = (jid: string): string => {
+        if (isHostedLidUser(jid)) {
+                const user = jidDecode(jid)?.user
+                return user ? jidEncode(user, 'lid') : jid
+        }
+
+        if (isHostedPnUser(jid)) {
+                const user = jidDecode(jid)?.user
+                return user ? jidEncode(user, 's.whatsapp.net') : jid
+        }
+
+        if (isPnUser(jid) || isLidUser(jid)) {
+                return jidNormalizedUser(jid)
+        }
+
+        return jid
+}
+
 export const makeMessagesRecvSocket = (config: SocketConfig) => {
         const { logger, retryRequestDelayMs, maxMsgRetryCount, getMessage, shouldIgnoreJid, enableAutoSessionRecreation } =
                 config
+        const hasMessagePatch = config.patchMessageBeforeSending !== DEFAULT_CONNECTION_CONFIG.patchMessageBeforeSending
+        /** goes up with each PN->LID session move that found a session (official #3647) */
+        let sessionMoveCount = 0
+        const migrateSenderSession = async (pn: string, lid: string) => {
+                const res = await signalRepository.migrateSession(pn, lid)
+                if (res?.migrated) {
+                        sessionMoveCount++
+                }
+
+                return res
+        }
         const sock = makeMessagesSocket(config)
         const {
                 ev,
@@ -1374,10 +1416,13 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                         if (messageRetryManager) {
                                 const cachedMsg = messageRetryManager.getRecentMessage(remoteJid, id)
                                 if (cachedMsg) {
-                                        msg = cachedMsg.message
+                                        // it stays in the cache for the other devices, so a patch hook must not change that one
+                                        msg = hasMessagePatch
+                                                ? proto.Message.fromObject(structuredClone(cachedMsg.message))
+                                                : cachedMsg.message
                                         logger.debug({ jid: remoteJid, id }, 'found message in retry cache')
 
-                                        messageRetryManager.markRetrySuccess(id)
+                                        messageRetryManager.markRetrySuccess(id, remoteJid, true)
                                 }
                         }
 
@@ -1386,7 +1431,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                                 if (msg) {
                                         logger.debug({ jid: remoteJid, id }, 'found message via getMessage')
                                         if (messageRetryManager) {
-                                                messageRetryManager.markRetrySuccess(id)
+                                                messageRetryManager.markRetrySuccess(id, remoteJid, true)
                                         }
                                 }
                         }
@@ -1556,6 +1601,7 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
 
                                         if (attrs.type === 'retry') {
                                                 key.participant = key.participant || attrs.from
+                                                if (key.remoteJid) key.remoteJid = normalizeRetryChatJid(key.remoteJid)
                                                 const retryNode = getBinaryNodeChild(node, 'retry')
                                                 if (ids[0] && key.participant && (await willSendMessageAgain(ids[0], key.participant))) {
                                                         if (key.fromMe) {
@@ -1639,22 +1685,47 @@ export const makeMessagesRecvSocket = (config: SocketConfig) => {
                         }
 
                         const alt = msg.key.participantAlt || msg.key.remoteJidAlt
+                        let pnLidPair: { pn: string; lid: string } | undefined
                         if (!!alt) {
                                 const altServer = jidDecode(alt)?.server
                                 const primaryJid = msg.key.participant || msg.key.remoteJid!
                                 if (altServer === 'lid') {
+                                        pnLidPair = { pn: primaryJid, lid: alt }
                                         if (!(await signalRepository.lidMapping.getPNForLID(alt))) {
                                                 await signalRepository.lidMapping.storeLIDPNMappings([{ lid: alt, pn: primaryJid }])
-                                                await signalRepository.migrateSession(primaryJid, alt)
+                                                await migrateSenderSession(primaryJid, alt)
                                         }
-                                } else {
+                                } else if (altServer === 's.whatsapp.net' || altServer === 'hosted') {
+                                        pnLidPair = { pn: alt, lid: primaryJid }
                                         await signalRepository.lidMapping.storeLIDPNMappings([{ lid: primaryJid, pn: alt }])
-                                        await signalRepository.migrateSession(alt, primaryJid)
+                                        await migrateSenderSession(alt, primaryJid)
                                 }
                         }
 
                         await messageMutex.mutex(async () => {
+                                const movesBefore = sessionMoveCount
                                 await decrypt()
+
+                                // Official #3647: two messages of one sender in different chats can wait
+                                // for the same PN->LID move. If another chat moved the session while this
+                                // one decrypted (or a fresh move finds one now), decrypt again instead of
+                                // leaving a ciphertext stub / sleeping command.
+                                if (
+                                        pnLidPair &&
+                                        msg.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT &&
+                                        msg.messageStubParameters?.[0] !== MISSING_KEYS_ERROR_TEXT &&
+                                        msg.messageStubParameters?.[0] !== NO_MESSAGE_FOUND_ERROR_TEXT
+                                ) {
+                                        await signalRepository.lidMapping.storeLIDPNMappings([
+                                                { lid: pnLidPair.lid, pn: pnLidPair.pn }
+                                        ])
+                                        await migrateSenderSession(pnLidPair.pn, pnLidPair.lid)
+                                        if (sessionMoveCount !== movesBefore) {
+                                                msg.messageStubType = undefined
+                                                msg.messageStubParameters = undefined
+                                                await decrypt()
+                                        }
+                                }
 
                                 if (msg.key?.remoteJid && msg.key?.id && msg.message && messageRetryManager) {
                                         messageRetryManager.addRecentMessage(msg.key.remoteJid, msg.key.id, msg.message)

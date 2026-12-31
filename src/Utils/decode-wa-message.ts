@@ -247,6 +247,10 @@ export const decryptMessageNode = (
 		category: stanza.attrs.category,
 		author,
 		async decrypt() {
+			// A second decrypt() (after a session move) starts clean: the stub
+			// and retry reason belong to the last attempt (official #3647).
+			fullMessage.messageStubType = undefined
+			fullMessage.messageStubParameters = undefined
 			let decryptables = 0
 			if (Array.isArray(stanza.content)) {
 				for (const { tag, attrs, content } of stanza.content) {

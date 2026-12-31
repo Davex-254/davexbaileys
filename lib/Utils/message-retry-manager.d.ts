@@ -62,7 +62,7 @@ export declare class MessageRetryManager {
     getRetryCount(messageId: string): number;
     restoreRetryCount(messageId: string, retryCount: number): void;
     hasExceededMaxRetries(messageId: string): boolean;
-    markRetrySuccess(messageId: string): void;
+    markRetrySuccess(messageId: string, _remoteJid?: string, keepCached?: boolean): void;
     markRetryFailed(messageId: string): void;
     schedulePhoneRequest(messageId: string, callback: () => void, delay?: number): void;
     cancelPendingPhoneRequest(messageId: string): void;

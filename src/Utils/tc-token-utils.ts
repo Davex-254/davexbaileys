@@ -196,3 +196,42 @@ export async function storeTcTokensFromIqResult({
 		onNewJidStored?.(storageJid)
 	}
 }
+
+/**
+ * Official #3648: participant nodes for group create/add, each carrying its
+ * trusted-contact token when the server props gate it on. Bot/non-user
+ * participants (e.g. Meta AI @bot) never get a token.
+ */
+export async function participantNodesWithTcTokens(
+	sock: {
+		authState: { keys: SignalKeyStoreWithTransaction }
+		signalRepository: { lidMapping: { getLIDForPN: (pn: string) => Promise<string | null> } }
+	},
+	participants: string[],
+	enabled: boolean | undefined,
+	logger?: { warn: (obj: unknown, msg: string) => void }
+): Promise<BinaryNode[]> {
+	return Promise.all(
+		participants.map(async jid => {
+			const node: BinaryNode = { tag: 'participant', attrs: { jid } }
+			if (!enabled || !isRegularUser(jidNormalizedUser(jid))) {
+				return node
+			}
+
+			try {
+				const content = await buildTcTokenFromJid({
+					authState: sock.authState,
+					jid: jidNormalizedUser(jid),
+					getLIDForPN: pn => sock.signalRepository.lidMapping.getLIDForPN(pn)
+				})
+				if (content?.length) {
+					node.content = content
+				}
+			} catch (err) {
+				logger?.warn({ err, jid }, 'failed to attach tctoken to group participant')
+			}
+
+			return node
+		})
+	)
+}

@@ -15,6 +15,7 @@ import {
 	jidEncode,
 	jidNormalizedUser
 } from '../WABinary'
+import { participantNodesWithTcTokens } from '../Utils/tc-token-utils'
 import { makeChatsSocket } from './chats'
 import { executeWMexQuery } from './mex'
 
@@ -40,7 +41,9 @@ export interface MetaAIGroupRemoveResult {
 
 export const makeGroupsSocket = (config: SocketConfig) => {
 	const sock = makeChatsSocket(config)
-	const { authState, ev, query, upsertMessage } = sock
+	const { authState, ev, query, upsertMessage, serverProps, signalRepository } = sock as typeof sock & {
+		serverProps: { privacyTokenOnGroupCreate: boolean; privacyTokenOnGroupAdd: boolean }
+	}
 
 	const groupQuery = async (jid: string, type: 'get' | 'set', content: BinaryNode[]) =>
 		query({
@@ -101,10 +104,12 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 			{
 				tag: action,
 				attrs: {},
-				content: participants.map(jid => ({
-					tag: 'participant',
-					attrs: { jid }
-				}))
+				content: await participantNodesWithTcTokens(
+					{ authState, signalRepository },
+					participants,
+					action === 'add' && serverProps.privacyTokenOnGroupAdd,
+					config.logger
+				)
 			}
 		])
 		const node = getBinaryNodeChild(result, action)
@@ -196,10 +201,12 @@ export const makeGroupsSocket = (config: SocketConfig) => {
 						subject,
 						key
 					},
-					content: participants.map(jid => ({
-						tag: 'participant',
-						attrs: { jid }
-					}))
+					content: await participantNodesWithTcTokens(
+						{ authState, signalRepository },
+						participants,
+						serverProps.privacyTokenOnGroupCreate,
+						config.logger
+					)
 				}
 			])
 			return extractGroupMetadata(result)
