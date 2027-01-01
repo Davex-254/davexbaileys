@@ -1,7 +1,7 @@
 {
   "name": "davexbaileys",
   "type": "module",
-  "version": "2.7.6",
+  "version": "2.7.7",
   "description": "Dave Tech-maintained WhatsApp Web library: official Baileys 7.3.1 base with Davex channel, group, pairing, button and messaging features added on top.",
   "keywords": [
     "whatsapp",
