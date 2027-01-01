@@ -1,4 +1,4 @@
-# davexbaileys 2.7.4 — official base + Davex features
+# davexbaileys 2.7.5 — official base + Davex features
 
 Base: official `@whiskeysockets/baileys` 7.3.1 (lib + WAProto), exact official
 send/receive/decrypt/crypto/session. Davex code is additive layers only:
@@ -29,3 +29,5 @@ decryptMessageNode, ALL_WA_PATCH_NAMES, USyncQuery/USyncUser.
 ## Deliberately omitted (ship the bug back)
 Placeholder-resend, own-group stub handling, fork decrypt/sender-key/retry
 deviations, fork crypto/session/send/receive, fork LID/media/presence handling.
+
+- v2.7.5: own-LID heal in group relay (normal LID groups waiting-for-message; Business PN unaffected), sender-key-memory reset on heal
